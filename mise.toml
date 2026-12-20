@@ -7,6 +7,8 @@ taplo = "0.10.0"
 typos = "1.53.0"
 lefthook = "2.3.3"
 "aqua:EmbarkStudios/cargo-deny" = "0.22.3"
+actionlint = "1.7.12"
+zizmor = "1.33.1"
 
 [tasks.fmt]
 description = "Format Rust and TOML"
@@ -87,9 +89,13 @@ run = "mise run tools -- cargo +nightly-2026-08-21 fuzz run --target-dir target/
 description = "Check dependency licenses, advisories, and sources"
 run = "cargo deny check"
 
+[tasks.workflows]
+description = "Check the hosted workflows for mistakes and unsafe steps"
+run = ["actionlint", "zizmor --offline --quiet .github/workflows"]
+
 [tasks.check]
-description = "The fast gate: formatting, lints, tests, the bare-metal core, spelling, and dependencies"
-depends = ["fmt:check", "clippy", "test", "pure", "deny"]
+description = "The fast gate: formatting, lints, tests, the bare-metal core, workflows, spelling, and dependencies"
+depends = ["fmt:check", "clippy", "test", "pure", "workflows", "deny"]
 run = "typos"
 
 [tasks.install]

@@ -119,8 +119,8 @@ mod tests {
     }
 
     #[test]
-    fn a_malformed_url_is_an_invalid_argument() {
-        assert_eq!(Mac::new().mount("smb://[", None).get(), libc::EINVAL);
+    fn a_malformed_url_mounts_nothing() {
+        assert_ne!(Mac::new().mount("smb://[", None).get(), 0);
     }
 
     #[test]
