@@ -63,17 +63,35 @@ pub fn observe<P: Port>(port: &mut P) -> Verdict<P::Mount> {
 
 /// Mounts an absent share.
 pub fn ensure<P: Port>(port: &mut P) -> Verdict<P::Mount> {
-    observe(port)
+    match attempt(port) {
+        Ok(verdict) => verdict,
+        Err(failure) => Verdict::Failed(failure),
+    }
+}
+
+fn attempt<P: Port>(port: &mut P) -> Result<Verdict<P::Mount>, Failure> {
+    if let Some(verdict) = survey(port)? {
+        return Ok(verdict);
+    }
+    if port.mount().is_err() {
+        return Err(Failure::NotMounted);
+    }
+    located(port)?.ok_or(Failure::NotMounted)
 }
 
 /// The verdict of the mount table, or nothing for an absent share whose server answers.
 fn survey<P: Port>(port: &mut P) -> Result<Option<Verdict<P::Mount>>, Failure> {
-    let located = port.locate().map_err(Failure::Unlocated)?;
-    if let Some(verdict) = located.verdict() {
+    if let Some(verdict) = located(port)? {
         return Ok(Some(verdict));
     }
     match port.reach() {
         Reach::Reachable => Ok(None),
         Reach::Unreachable => Err(Failure::Unreachable),
     }
+}
+
+fn located<P: Port>(port: &mut P) -> Result<Option<Verdict<P::Mount>>, Failure> {
+    port.locate()
+        .map(Located::verdict)
+        .map_err(Failure::Unlocated)
 }

@@ -60,6 +60,22 @@ fn a_mounted_share_is_judged_by_the_table_alone() {
 }
 
 #[test]
+fn an_absent_share_is_mounted_and_judged_by_the_table_again() {
+    for (located, verdict) in [
+        (Located::Expected, Verdict::Mounted),
+        (Located::Elsewhere("other"), Verdict::Elsewhere("other")),
+    ] {
+        let mut port = Script {
+            tables: [Ok(Located::Absent), Ok(located)].into(),
+            mounts: [Ok(())].into(),
+            ..Script::default()
+        };
+        assert_eq!(ensure(&mut port), verdict);
+        assert_eq!(port.mounted, 1);
+    }
+}
+
+#[test]
 fn an_observation_reports_what_it_sees_and_never_mounts() {
     for (located, reach, verdict) in [
         (Ok(Located::Expected), Reach::Unreachable, Verdict::Mounted),
