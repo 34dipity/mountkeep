@@ -1,3 +1,5 @@
+mod table;
+
 use std::io;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
@@ -27,7 +29,7 @@ impl Mac {
 
 impl System for Mac {
     fn mounts(&self) -> io::Result<Vec<Mount>> {
-        Err(io::ErrorKind::Unsupported.into())
+        table::read()
     }
 
     fn answers(&self, host: &str, port: u16) -> bool {
@@ -86,6 +88,30 @@ mod tests {
         assert!(mac.answers("127.0.0.1", listening.port()));
         assert!(!mac.answers("127.0.0.1", never_listening.port()));
         assert!(!mac.answers("no-such-host.invalid", listening.port()));
+    }
+
+    #[test]
+    fn the_mount_table_agrees_with_the_mount_command() {
+        let output = Command::new("/sbin/mount").output().expect("mount runs");
+        let listing = String::from_utf8_lossy(&output.stdout).into_owned();
+        let mounts = Mac::new()
+            .mounts()
+            .map_err(|problem| problem.to_string())
+            .map(|mounts| {
+                mounts
+                    .iter()
+                    .filter(|mount| {
+                        let line = format!(
+                            "{} on {} ({},",
+                            mount.source.display(),
+                            mount.point.display(),
+                            mount.kind.display()
+                        );
+                        listing.contains(&line)
+                    })
+                    .count()
+            });
+        assert_eq!(mounts, Ok(listing.lines().count()));
     }
 
     #[test]
