@@ -170,3 +170,14 @@ fn refused_credentials_end_the_wait_and_mount_nothing() {
     assert_report(start(&url, &MOUNT), 1, refused);
     assert_eq!(server.mounts().len(), 0);
 }
+
+#[test]
+#[ignore = "needs Docker and the mountkeep-samba image"]
+fn two_programs_at_once_mount_a_share_once() {
+    let server = Server::started();
+    let url = server.url("guest", "mountkeep-twice");
+    for program in [(); 2].map(|()| start(&url, &MOUNT)) {
+        assert_report(program, 0, "it: mounted at /Volumes/mountkeep-twice");
+    }
+    assert_eq!(server.mounts().len(), 1);
+}
