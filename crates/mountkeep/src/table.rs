@@ -91,6 +91,31 @@ mod tests {
     }
 
     #[test]
+    fn the_share_at_another_point_is_elsewhere_even_when_its_place_is_taken() {
+        let mounts = [
+            mount("smbfs", "//someone@other/home", "/Volumes/home"),
+            mount("smbfs", "//someone@nas/home", "/Volumes/home-1"),
+        ];
+        assert_eq!(found(&mounts), Located::Elsewhere(mounts[1].clone()));
+    }
+
+    #[test]
+    fn a_source_that_is_not_text_is_no_share() {
+        let occupant = Mount::from_fields(*b"smbfs\0", *b"//nas/home\xff\0", *b"/Volumes/home\0");
+        assert_eq!(found(from_ref(&occupant)), Located::Occupied(occupant));
+    }
+
+    #[test]
+    fn unrelated_mounts_leave_the_share_absent() {
+        let mounts = [
+            mount("apfs", "/dev/disk3s1", "/"),
+            mount("nfs", "nas:/home", "/Users/someone/nas"),
+            mount("smbfs", "//someone@nas/homes", "/Volumes/homes"),
+        ];
+        assert_eq!(found(&mounts), Located::Absent);
+    }
+
+    #[test]
     fn another_volume_at_the_mount_point_occupies_it() {
         for occupant in [
             mount("apfs", "/dev/disk9s1", "/Volumes/home"),
