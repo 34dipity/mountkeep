@@ -30,6 +30,7 @@ pub struct Address {
     url: String,
     host: String,
     port: u16,
+    user: Option<String>,
     share: String,
 }
 
@@ -55,9 +56,14 @@ impl Address {
         if share.contains('/') || matches!(share.as_str(), "" | "." | "..") {
             return Err(AddressError::Share);
         }
+        let user = match url.username() {
+            "" => None,
+            user => Some(decoded(user)?),
+        };
         Ok(Self {
             host,
             port: url.port().unwrap_or(DEFAULT_PORT),
+            user,
             share,
             url: url.into(),
         })
@@ -76,6 +82,11 @@ impl Address {
     #[must_use]
     pub const fn port(&self) -> u16 {
         self.port
+    }
+
+    #[must_use]
+    pub fn user(&self) -> Option<&str> {
+        self.user.as_deref()
     }
 
     #[must_use]
@@ -102,12 +113,14 @@ mod tests {
 
     #[test]
     fn every_part_is_read_and_decoded() {
-        let full = address("smb://nas:4450/%E5%86%99%E7%9C%9F%202026/");
+        let full = address("smb://some%20one@nas:4450/%E5%86%99%E7%9C%9F%202026/");
         assert_eq!(full.port(), 4450);
+        assert_eq!(full.user(), Some("some one"));
         assert_eq!(full.share(), "写真 2026");
         let short = address("smb://nas/home");
         assert_eq!(short.url(), "smb://nas/home");
         assert_eq!(short.port(), 445);
+        assert_eq!(short.user(), None);
     }
 
     #[test]
