@@ -169,6 +169,7 @@ mod tests {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
+    use proptest::prelude::*;
     use tempfile::TempDir;
 
     use super::*;
@@ -317,6 +318,19 @@ mod tests {
             uninstall(&agent),
             Err(format!("can't remove {}", agent.property_list().display()))
         );
+    }
+
+    #[test]
+    fn an_escaped_path_holds_no_markup_and_reads_back() {
+        proptest!(|(text in "[^\\p{C}]*")| {
+            let written = escaped(Path::new(&text)).expect("a printable path");
+            prop_assert!(!written.contains(['<', '>']));
+            let read = written
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&amp;", "&");
+            prop_assert_eq!(read, text);
+        });
     }
 
     #[cfg(target_os = "macos")]
