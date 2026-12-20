@@ -23,3 +23,8 @@ fn replay(target: &str, check: fn(&[u8])) {
 fn the_address_corpus_holds() {
     replay("address", checks::address);
 }
+
+#[test]
+fn the_config_corpus_holds() {
+    replay("config", checks::config);
+}
