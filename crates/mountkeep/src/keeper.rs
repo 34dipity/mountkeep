@@ -119,7 +119,8 @@ impl<S: System> Port for Keeper<'_, S> {
             },
         };
         let address = &self.share.address;
-        let turn = format!("{}:{}/{}", address.host(), address.port(), address.share());
+        let turn = format!("{}:{}/{}", address.host(), address.port(), address.share())
+            .to_ascii_lowercase();
         self.system
             .alone(&turn, || match self.look() {
                 Ok(Located::Absent) => self.system.mount(address.url(), directory).outcome(),
@@ -220,6 +221,18 @@ mod tests {
             described(&Verdict::Elsewhere(mount("//nas/home", "/Volumes/home-1"))),
             "photos: mounted at /Volumes/home-1 instead of /Volumes/home"
         );
+    }
+
+    #[test]
+    fn every_spelling_of_a_share_takes_the_same_turn() {
+        let system = Fake::default();
+        for url in ["smb://nas/home", "smb://me@NAS:445/Home"] {
+            let mut share = share(MountPoint::SystemDefault("/Volumes/home".into()));
+            share.address = Address::from_url(url).expect("a valid address");
+            let verdict = ensure(&mut Keeper::new(&system, &share, ONCE));
+            assert_eq!(verdict, Verdict::Failed(Failure::NotMounted));
+        }
+        assert_eq!(system.turns(), ["nas:445/home"; 2]);
     }
 
     fn refused(refusal: Refusal) -> String {
