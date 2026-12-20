@@ -1,8 +1,10 @@
+use std::fs;
+use std::io;
 use std::time::Duration;
 
 use mountkeep_core::{Failure, Located, Patience, Pause, Port, Reach, Refusal, Status, Verdict};
 
-use crate::config::Share;
+use crate::config::{MountPoint, Share};
 use crate::system::{Channel, System};
 use crate::table::{self, Mount};
 
@@ -66,10 +68,7 @@ impl<S: System> Port for Keeper<'_, S> {
     type Mount = Mount;
 
     fn locate(&mut self) -> Result<Located<Mount>, Status> {
-        let mounts = self
-            .system
-            .mounts()
-            .map_err(|error| Status::new(error.raw_os_error().unwrap_or_default()))?;
+        let mounts = self.system.mounts().map_err(|error| status(&error))?;
         let expected = self.share.mount_point.path();
         Ok(table::find(&self.share.address, expected, mounts))
     }
@@ -84,7 +83,16 @@ impl<S: System> Port for Keeper<'_, S> {
     }
 
     fn mount(&mut self) -> Result<(), Refusal> {
-        self.system.mount(self.share.address.url(), None).outcome()
+        let directory = match &self.share.mount_point {
+            MountPoint::SystemDefault(_) => None,
+            MountPoint::Chosen(path) => {
+                fs::create_dir_all(path).map_err(|error| Refusal::Unexplained(status(&error)))?;
+                Some(path.as_path())
+            },
+        };
+        self.system
+            .mount(self.share.address.url(), directory)
+            .outcome()
     }
 
     fn wait(&mut self, pause: Pause) -> Patience {
@@ -99,5 +107,44 @@ impl<S: System> Port for Keeper<'_, S> {
         self.announce();
         self.system.sleep(pause);
         Patience::Remains
+    }
+}
+
+fn status(error: &io::Error) -> Status {
+    Status::new(error.raw_os_error().unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use mountkeep_core::ensure;
+
+    use super::*;
+    use crate::address::Address;
+    use crate::config::MountPoint;
+    use crate::tests::fake::Fake;
+
+    const URL: &str = "smb://nas/home";
+    const ONCE: Wait = Wait::Until(Duration::ZERO);
+
+    fn share(mount_point: MountPoint) -> Share {
+        Share {
+            name: "photos".to_owned(),
+            address: Address::from_url(URL).expect("a valid address"),
+            mount_point,
+        }
+    }
+
+    #[test]
+    fn a_chosen_directory_is_created_before_the_mount() {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let root = root.path().canonicalize().expect("a real path");
+        let chosen = root.join("new").join("photos");
+        let system = Fake::default();
+        system.place_next_mount("//someone@nas/home", chosen.to_str().expect("a text path"));
+        let share = share(MountPoint::Chosen(chosen.clone()));
+        let verdict = ensure(&mut Keeper::new(&system, &share, ONCE));
+        assert_eq!(verdict, Verdict::Mounted);
+        assert!(chosen.is_dir());
+        assert_eq!(system.mount_calls(), [(URL.to_owned(), Some(chosen))]);
     }
 }
