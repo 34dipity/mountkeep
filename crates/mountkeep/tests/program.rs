@@ -37,6 +37,14 @@ fn a_missing_share_is_reported_on_standard_error() {
 }
 
 #[test]
+fn the_agent_status_is_printed_on_standard_output() {
+    let output = mountkeep(&["agent", "status"]);
+    let line = String::from_utf8_lossy(&output.stdout);
+    assert!(line == "not loaded\n" || line.starts_with("loaded from /"));
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+}
+
+#[test]
 fn a_problem_is_reported_with_its_cause() {
     let output = mountkeep(&["status", "--config", "/nonexistent/config.toml"]);
     assert_eq!(

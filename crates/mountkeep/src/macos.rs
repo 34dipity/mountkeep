@@ -69,7 +69,7 @@ impl System for Mac {
 
     fn print(&self, channel: Channel, line: &str) -> io::Result<()> {
         match channel {
-            Channel::Output => Err(io::ErrorKind::Unsupported.into()),
+            Channel::Output => writeln!(io::stdout().lock(), "{line}"),
             Channel::Error => writeln!(io::stderr().lock(), "{line}"),
         }
     }
