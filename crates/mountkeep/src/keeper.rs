@@ -54,6 +54,9 @@ impl<'run, S: System> Keeper<'run, S> {
                 "{} refused the saved password; connect once in Finder and save it in the Keychain",
                 address.host()
             ),
+            Verdict::Failed(Failure::Refused(Refusal::MissingShare)) => {
+                format!("{} has no share named {}", address.host(), address.share())
+            },
             Verdict::Failed(_) => "not mounted".to_owned(),
         };
         format!("{}: {reason}", self.share.name)
@@ -199,6 +202,14 @@ mod tests {
         assert_eq!(
             refused(Refusal::Credentials),
             "photos: nas refused the saved password; connect once in Finder and save it in the Keychain"
+        );
+    }
+
+    #[test]
+    fn a_missing_share_is_named() {
+        assert_eq!(
+            refused(Refusal::MissingShare),
+            "photos: nas has no share named home"
         );
     }
 
