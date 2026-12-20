@@ -20,8 +20,12 @@ pub fn locate<M>(table: impl IntoIterator<Item = (Sighting, M)>) -> Located<M> {
     let mut occupant = None;
     for (sighting, mount) in table {
         if sighting.in_place {
-            occupant = Some(mount);
+            occupant = Some((sighting.serves, mount));
         }
     }
-    occupant.map_or(Located::Absent, Located::Occupied)
+    match occupant {
+        Some((true, _)) => Located::Expected,
+        Some((false, mount)) => Located::Occupied(mount),
+        None => Located::Absent,
+    }
 }

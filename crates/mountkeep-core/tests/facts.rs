@@ -1,5 +1,9 @@
 use mountkeep_core::{Located, Refusal, Sighting, Status, locate};
 
+const IN_PLACE: Sighting = Sighting {
+    in_place: true,
+    serves: true,
+};
 const OCCUPANT: Sighting = Sighting {
     in_place: true,
     serves: false,
@@ -11,6 +15,12 @@ const UNRELATED: Sighting = Sighting {
 
 fn located(table: &[Sighting]) -> Located<usize> {
     locate(table.iter().copied().zip(0..))
+}
+
+#[test]
+fn the_share_in_its_place_is_expected_whatever_else_is_mounted() {
+    assert_eq!(located(&[IN_PLACE]), Located::Expected);
+    assert_eq!(located(&[OCCUPANT, IN_PLACE]), Located::Expected);
 }
 
 #[test]
