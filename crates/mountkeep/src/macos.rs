@@ -130,6 +130,19 @@ mod tests {
     }
 
     #[test]
+    fn the_named_statuses_are_those_of_the_system_headers() {
+        use mountkeep_core::macos;
+
+        assert_eq!(macos::EPERM, libc::EPERM);
+        assert_eq!(macos::ENOENT, libc::ENOENT);
+        assert_eq!(macos::EIO, libc::EIO);
+        assert_eq!(macos::EACCES, libc::EACCES);
+        assert_eq!(macos::EEXIST, libc::EEXIST);
+        assert_eq!(macos::EAUTH, libc::EAUTH);
+        assert_eq!(macos::ENEEDAUTH, libc::ENEEDAUTH);
+    }
+
+    #[test]
     fn launchctl_reports_an_unknown_service() {
         let service = "gui/0/dev.mountkeep.absent";
         let reply = Mac::new().launchctl(&["print".as_ref(), service.as_ref()]);
