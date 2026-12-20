@@ -1,7 +1,8 @@
 use std::collections::VecDeque;
 
 use mountkeep_core::{
-    Failure, Located, Patience, Pause, Port, Reach, Refusal, Status, Verdict, ensure, observe,
+    Attempts, Failure, Located, Patience, Pause, Port, Reach, Refusal, Status, Verdict, ensure,
+    observe,
 };
 
 #[derive(Debug, Default)]
@@ -124,17 +125,20 @@ fn refused_credentials_and_missing_shares_are_never_repeated() {
 
 #[test]
 fn failures_without_an_explanation_stop_at_the_limit() {
-    let mut port = Script {
-        mounts: [Err(UNEXPLAINED); 5].into(),
-        waits_allowed: usize::MAX,
-        ..Script::default()
-    };
-    assert_eq!(
-        ensure(&mut port),
-        Verdict::Failed(Failure::Refused(UNEXPLAINED))
-    );
-    assert_eq!(port.mounted, 5);
-    assert_eq!(port.pauses, [1, 2, 4, 8]);
+    let limit = usize::from(Attempts::LIMIT);
+    for (result, failure) in [
+        (Err(UNEXPLAINED), Failure::Refused(UNEXPLAINED)),
+        (Ok(()), Failure::NotMounted),
+    ] {
+        let mut port = Script {
+            mounts: vec![result; limit].into(),
+            waits_allowed: usize::MAX,
+            ..Script::default()
+        };
+        assert_eq!(ensure(&mut port), Verdict::Failed(failure));
+        assert_eq!(port.mounted, limit);
+        assert_eq!(port.pauses, [1, 2, 4, 8]);
+    }
 }
 
 #[test]

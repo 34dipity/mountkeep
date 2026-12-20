@@ -1,5 +1,7 @@
 use super::*;
 
+/// Five waits separate six attempts, one more than `Attempts::LIMIT` lets fail without an explanation.
+const WAITS: u8 = 5;
 const ENTRIES: usize = 4;
 
 const DONE: [i32; 2] = [0, 17];
@@ -12,6 +14,7 @@ struct Anything {
     table: Option<Result<Located<u8>, Status>>,
     reachable: bool,
     mounts: u8,
+    final_refusals: u8,
 }
 
 impl Anything {
@@ -21,7 +24,16 @@ impl Anything {
             table: None,
             reachable: false,
             mounts: 0,
+            final_refusals: 0,
         }
+    }
+}
+
+fn any_result<T: kani::Arbitrary, E: kani::Arbitrary>() -> Result<T, E> {
+    if kani::any() {
+        Ok(kani::any())
+    } else {
+        Err(kani::any())
     }
 }
 
@@ -29,11 +41,7 @@ impl Port for Anything {
     type Mount = u8;
 
     fn locate(&mut self) -> Result<Located<u8>, Status> {
-        let table = if kani::any() {
-            Ok(kani::any())
-        } else {
-            Err(Status::new(kani::any()))
-        };
+        let table = any_result();
         self.table = Some(table);
         table
     }
@@ -45,14 +53,51 @@ impl Port for Anything {
     }
 
     fn mount(&mut self) -> Result<(), Refusal> {
+        assert!(self.reachable);
+        assert_eq!(self.table, Some(Ok(Located::Absent)));
+        assert_eq!(self.final_refusals, 0);
+        self.reachable = false;
         self.mounts += 1;
-        Ok(())
+        let result = any_result();
+        match result {
+            Err(Refusal::Credentials | Refusal::MissingShare) => self.final_refusals += 1,
+            Err(Refusal::Unexplained(_)) | Ok(()) => {},
+        }
+        result
     }
 
-    fn wait(&mut self, _pause: Pause) -> Patience {
+    fn wait(&mut self, pause: Pause) -> Patience {
+        assert!(pause >= Pause::FIRST && pause <= Pause::LONGEST);
+        assert_eq!(self.final_refusals, 0);
+        if self.waits == WAITS {
+            return Patience::Spent;
+        }
         self.waits += 1;
         kani::any()
     }
+}
+
+#[kani::proof]
+#[kani::unwind(7)]
+fn a_run_mounts_only_an_absent_reachable_share_and_reports_the_table() {
+    let mut port = Anything::new();
+    let verdict = ensure(&mut port);
+    match verdict {
+        Verdict::Mounted => assert_eq!(port.table, Some(Ok(Located::Expected))),
+        Verdict::Elsewhere(mount) => assert_eq!(port.table, Some(Ok(Located::Elsewhere(mount)))),
+        Verdict::Occupied(mount) => assert_eq!(port.table, Some(Ok(Located::Occupied(mount)))),
+        Verdict::Failed(_) => assert!(matches!(port.table, Some(Ok(Located::Absent) | Err(_)))),
+    }
+    assert!(port.mounts <= Attempts::LIMIT);
+    kani::cover!(verdict == Verdict::Mounted && port.mounts == 0);
+    kani::cover!(verdict == Verdict::Mounted && port.mounts == Attempts::LIMIT);
+    kani::cover!(matches!(verdict, Verdict::Elsewhere(_)) && port.mounts == 1);
+    kani::cover!(matches!(verdict, Verdict::Occupied(_)));
+    kani::cover!(verdict == Verdict::Failed(Failure::Unreachable));
+    kani::cover!(verdict == Verdict::Failed(Failure::NotMounted));
+    kani::cover!(verdict == Verdict::Failed(Failure::Refused(Refusal::Credentials)));
+    kani::cover!(matches!(port.table, Some(Err(_))));
+    kani::cover!(port.waits == WAITS);
 }
 
 #[kani::proof]

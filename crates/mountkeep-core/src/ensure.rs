@@ -79,9 +79,10 @@ impl Progress {
     pub fn after(self, failure: Failure) -> Option<Self> {
         let attempts = match failure {
             Failure::Unreachable => self.attempts,
-            Failure::Refused(Refusal::Unexplained(_)) => self.attempts.next()?,
+            Failure::NotMounted | Failure::Refused(Refusal::Unexplained(_)) => {
+                self.attempts.next()?
+            },
             Failure::Unlocated(_)
-            | Failure::NotMounted
             | Failure::Refused(Refusal::Credentials | Refusal::MissingShare) => return None,
         };
         Some(Self {
