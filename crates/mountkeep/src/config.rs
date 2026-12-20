@@ -109,7 +109,7 @@ fn chosen(text: &str) -> Option<PathBuf> {
     usable.then(|| path.to_owned())
 }
 
-pub fn load(path: &Path) -> Result<Vec<Share>, ConfigError> {
+pub(crate) fn load(path: &Path) -> Result<Vec<Share>, ConfigError> {
     let text = read_to_string(path).map_err(|source| ConfigError::Unreadable {
         path: path.to_owned(),
         source,
