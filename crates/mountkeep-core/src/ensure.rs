@@ -53,6 +53,10 @@ pub trait Port {
 pub fn observe<P: Port>(port: &mut P) -> Verdict<P::Mount> {
     match port.locate().map(Located::verdict) {
         Ok(Some(verdict)) => verdict,
-        Ok(None) | Err(_) => Verdict::Failed(Failure::NotMounted),
+        Ok(None) => Verdict::Failed(match port.reach() {
+            Reach::Reachable => Failure::NotMounted,
+            Reach::Unreachable => Failure::Unreachable,
+        }),
+        Err(_) => Verdict::Failed(Failure::NotMounted),
     }
 }
