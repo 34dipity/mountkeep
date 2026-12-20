@@ -1,0 +1,6 @@
+smbfs
+//someone@other/home
+/Volumes/home
+smbfs
+//someone@nas/home
+/Volumes/home-1

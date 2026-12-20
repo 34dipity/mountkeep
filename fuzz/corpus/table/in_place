@@ -1,0 +1,6 @@
+apfs
+/dev/disk3s1
+/
+smbfs
+//someone@nas/home
+/Volumes/home
