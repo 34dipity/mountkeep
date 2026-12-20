@@ -26,6 +26,8 @@ pub enum ConfigError {
     MountPoint(String),
     #[error("the share name `{0}` appears twice")]
     RepeatedName(String),
+    #[error("two shares would mount at {0}; give one of them a mount_point")]
+    RepeatedMountPoint(PathBuf),
 }
 
 #[derive(Debug, Deserialize)]
@@ -115,11 +117,16 @@ pub fn interpret(path: &Path, text: &str) -> Result<Vec<Share>, ConfigError> {
 
 fn distinct(entries: Vec<Entry>) -> Result<Vec<Share>, ConfigError> {
     let mut names = BTreeSet::new();
+    let mut mount_points = BTreeSet::new();
     let mut shares = Vec::new();
     for entry in entries {
         let share = Share::try_from(entry)?;
         if !names.insert(share.name.clone()) {
             return Err(ConfigError::RepeatedName(share.name));
+        }
+        let mount_point = share.mount_point.path().to_owned();
+        if !mount_points.insert(mount_point.clone()) {
+            return Err(ConfigError::RepeatedMountPoint(mount_point));
         }
         shares.push(share);
     }
@@ -186,6 +193,22 @@ mod tests {
             url = "smb://two/y"
         "#;
         assert_eq!(outcome(text), "the share name `a` appears twice");
+    }
+
+    #[test]
+    fn a_repeated_mount_point_is_refused() {
+        let text = r#"
+            [[share]]
+            name = "a"
+            url = "smb://one/home"
+            [[share]]
+            name = "b"
+            url = "smb://two/home"
+        "#;
+        assert_eq!(
+            outcome(text),
+            "two shares would mount at /Volumes/home; give one of them a mount_point"
+        );
     }
 
     #[test]
