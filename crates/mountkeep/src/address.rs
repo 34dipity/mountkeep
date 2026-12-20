@@ -54,6 +54,16 @@ impl Address {
             url: url.into(),
         })
     }
+
+    #[must_use]
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    #[must_use]
+    pub fn share(&self) -> &str {
+        &self.share
+    }
 }
 
 fn decoded(text: &str) -> Result<String, AddressError> {
@@ -67,6 +77,18 @@ fn decoded(text: &str) -> Result<String, AddressError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn address(text: &str) -> Address {
+        Address::from_url(text).expect("a valid address")
+    }
+
+    #[test]
+    fn every_part_is_read_and_decoded() {
+        let full = address("smb://nas/%E5%86%99%E7%9C%9F%202026/");
+        assert_eq!(full.share(), "写真 2026");
+        let short = address("smb://nas/home");
+        assert_eq!(short.url(), "smb://nas/home");
+    }
 
     #[test]
     fn unusable_urls_name_their_problem() {
