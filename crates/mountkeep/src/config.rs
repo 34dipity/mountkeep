@@ -13,6 +13,8 @@ pub enum ConfigError {
     },
     #[error("{0} lists no [[share]]")]
     Empty(PathBuf),
+    #[error("a share name is empty or holds a control character: {0:?}")]
+    Name(String),
     #[error("the share `{name}` has an unusable url")]
     Address { name: String, source: AddressError },
 }
@@ -40,6 +42,9 @@ impl TryFrom<Entry> for Share {
 
     fn try_from(entry: Entry) -> Result<Self, Self::Error> {
         let Entry { name, url } = entry;
+        if name.is_empty() || name.contains(char::is_control) {
+            return Err(ConfigError::Name(name));
+        }
         let address = match Address::from_url(&url) {
             Ok(address) => address,
             Err(source) => return Err(ConfigError::Address { name, source }),
@@ -79,6 +84,17 @@ mod tests {
     fn a_file_without_shares_is_refused() {
         for text in ["", "share = []"] {
             assert_eq!(outcome(text), "config.toml lists no [[share]]");
+        }
+    }
+
+    #[test]
+    fn empty_and_unprintable_names_are_refused() {
+        for name in ["", "a\\nb"] {
+            let text = format!("[[share]]\nname = \"{name}\"\nurl = \"smb://nas/x\"");
+            assert_eq!(
+                outcome(&text),
+                format!("a share name is empty or holds a control character: \"{name}\"")
+            );
         }
     }
 
