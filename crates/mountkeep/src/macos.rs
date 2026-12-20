@@ -1,6 +1,8 @@
 mod netfs;
 mod table;
 
+use std::fs::File;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
@@ -28,6 +30,13 @@ impl Mac {
     }
 }
 
+/// The file that the programs of one user lock in turn for a share.
+fn turns(share: &str) -> PathBuf {
+    let mut name = DefaultHasher::new();
+    share.hash(&mut name);
+    std::env::temp_dir().join(format!("mountkeep-{:016x}.lock", name.finish()))
+}
+
 impl System for Mac {
     fn mounts(&self) -> io::Result<Vec<Mount>> {
         table::read()
@@ -43,6 +52,15 @@ impl System for Mac {
 
     fn mount(&self, url: &str, directory: Option<&Path>) -> Status {
         netfs::mount(url, directory)
+    }
+
+    fn alone<T>(&self, share: &str, work: impl FnOnce() -> T) -> io::Result<T> {
+        let turn = File::options()
+            .append(true)
+            .create(true)
+            .open(turns(share))?;
+        turn.lock()?;
+        Ok(work())
     }
 
     fn now(&self) -> Duration {
@@ -79,6 +97,7 @@ impl System for Mac {
 #[cfg(test)]
 mod tests {
     use std::net::{TcpListener, TcpStream};
+    use std::sync::mpsc::{self, RecvTimeoutError};
 
     use super::*;
 
@@ -92,6 +111,25 @@ mod tests {
         assert!(mac.answers("127.0.0.1", listening.port()));
         assert!(!mac.answers("127.0.0.1", never_listening.port()));
         assert!(!mac.answers("no-such-host.invalid", listening.port()));
+    }
+
+    #[test]
+    fn work_on_one_share_takes_turns_and_leaves_other_shares_alone() {
+        let mac = Mac::new();
+        let (started, starts) = mpsc::channel();
+        let early = thread::scope(|scope| {
+            mac.alone("test:445/one", || {
+                scope.spawn(|| mac.alone("test:445/one", || started.send("the same share")));
+                let other = mac.alone("test:445/other", || "another share");
+                let same = starts.recv_timeout(Duration::from_millis(300));
+                (other.expect("a turn"), same)
+            })
+        });
+        assert_eq!(
+            early.expect("a turn"),
+            ("another share", Err(RecvTimeoutError::Timeout))
+        );
+        assert_eq!(starts.recv(), Ok("the same share"));
     }
 
     #[test]
