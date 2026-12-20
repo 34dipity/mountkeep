@@ -52,9 +52,9 @@ description = "Build the image that holds Kani, cargo-mutants, and cargo-fuzz"
 run = "docker build --tag mountkeep-tools verification/tools"
 
 [tasks.tools]
-description = "Run one command in the tool image under the machine's resource limits"
+description = "Run one command in the tool image with two processors and two gibibytes of memory"
 hide = true
-run = "dotfiles bounded run --image \"$(docker image inspect mountkeep-tools | jaq --raw-output '.[0].RepoDigests[0]')\" --project . --"
+run = "docker run --rm --init --cpus 2 --memory 2g --memory-swap 2g --pids-limit 256 --volume \"$PWD:/work\" mountkeep-tools"
 
 [tasks.kani]
 description = "Prove the decision core's properties"
