@@ -30,6 +30,7 @@ struct State {
     placements: Vec<Mount>,
     rivals: Vec<Mount>,
     turns: Vec<String>,
+    refuses_turns: bool,
     status: i32,
     mount_calls: Vec<(String, Option<PathBuf>)>,
     silent: Vec<String>,
@@ -68,6 +69,10 @@ impl Fake {
     /// Lets another program finish its mount before the next turn.
     pub(crate) fn lose_next_turn(&self, source: &str, point: &str) {
         self.state().rivals.push(smb(source, point));
+    }
+
+    pub(crate) fn refuse_turns(&self) {
+        self.state().refuses_turns = true;
     }
 
     pub(crate) fn turns(&self) -> Vec<String> {
@@ -214,6 +219,9 @@ impl System for Fake {
 
     fn alone<T>(&self, share: &str, work: impl FnOnce() -> T) -> io::Result<T> {
         let mut state = self.state();
+        if state.refuses_turns {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         state.turns.push(share.to_owned());
         let mut finished = std::mem::take(&mut state.rivals);
         state.table.append(&mut finished);

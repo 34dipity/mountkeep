@@ -235,6 +235,17 @@ mod tests {
         assert_eq!(system.turns(), ["nas:445/home"; 2]);
     }
 
+    #[test]
+    fn a_share_without_a_turn_is_not_mounted() {
+        let system = Fake::default();
+        system.refuse_turns();
+        let share = share(MountPoint::SystemDefault("/Volumes/home".into()));
+        let verdict = ensure(&mut Keeper::new(&system, &share, ONCE));
+        let refusal = Refusal::Unexplained(Status::new(macos::EIO));
+        assert_eq!(verdict, Verdict::Failed(Failure::Refused(refusal)));
+        assert_eq!(system.mount_calls(), []);
+    }
+
     fn refused(refusal: Refusal) -> String {
         described(&Verdict::Failed(Failure::Refused(refusal)))
     }
