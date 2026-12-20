@@ -2,11 +2,13 @@
 
 mod address;
 mod config;
+mod run;
 mod system;
 mod table;
 
 pub use address::{Address, AddressError};
 pub use config::{ConfigError, MountPoint, Share, interpret, load};
+pub use run::Arguments;
 pub use system::{Channel, Reply, System, channel_of};
 pub use table::{Mount, find};
 
