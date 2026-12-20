@@ -56,6 +56,18 @@ fn unrelated_mounts_leave_the_share_absent() {
 }
 
 #[test]
+fn the_mount_table_alone_judges_every_share_but_an_absent_one() {
+    for located in [
+        Located::Expected,
+        Located::Elsewhere("other"),
+        Located::Occupied("other"),
+    ] {
+        assert!(located.verdict().is_some(), "{located:?}");
+    }
+    assert!(Located::<&str>::Absent.verdict().is_none());
+}
+
+#[test]
 fn statuses_have_their_documented_meaning() {
     for done in [0, 17] {
         assert_eq!(Status::new(done).outcome(), Ok(()), "{done}");

@@ -1,3 +1,5 @@
+use crate::Verdict;
+
 /// What one entry of the mount table means for a share.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
@@ -12,6 +14,19 @@ pub enum Located<M> {
     Elsewhere(M),
     Occupied(M),
     Absent,
+}
+
+impl<M> Located<M> {
+    /// The verdict that the mount table alone decides, or nothing for a share that isn't mounted.
+    #[must_use]
+    pub fn verdict(self) -> Option<Verdict<M>> {
+        match self {
+            Self::Expected => Some(Verdict::Mounted),
+            Self::Elsewhere(mount) => Some(Verdict::Elsewhere(mount)),
+            Self::Occupied(mount) => Some(Verdict::Occupied(mount)),
+            Self::Absent => None,
+        }
+    }
 }
 
 /// Locates a share in a mount table listed from the oldest mount to the newest.
