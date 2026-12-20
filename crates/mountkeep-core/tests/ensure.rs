@@ -76,6 +76,24 @@ fn an_absent_share_is_mounted_and_judged_by_the_table_again() {
 }
 
 #[test]
+fn a_server_that_appears_later_gets_its_share_mounted() {
+    let mut port = Script {
+        tables: [
+            Ok(Located::Absent),
+            Ok(Located::Absent),
+            Ok(Located::Expected),
+        ]
+        .into(),
+        reaches: [Reach::Unreachable, Reach::Reachable].into(),
+        mounts: [Ok(())].into(),
+        waits_allowed: 1,
+        ..Script::default()
+    };
+    assert_eq!(ensure(&mut port), Verdict::Mounted);
+    assert_eq!(port.mounted, 1);
+}
+
+#[test]
 fn refused_credentials_and_missing_shares_are_never_repeated() {
     for refusal in [Refusal::Credentials, Refusal::MissingShare] {
         let mut port = Script {

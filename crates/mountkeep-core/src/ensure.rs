@@ -61,11 +61,16 @@ pub fn observe<P: Port>(port: &mut P) -> Verdict<P::Mount> {
     }
 }
 
-/// Mounts an absent share.
+/// Mounts an absent share, and waits for an unreachable server while the port's patience remains.
 pub fn ensure<P: Port>(port: &mut P) -> Verdict<P::Mount> {
-    match attempt(port) {
-        Ok(verdict) => verdict,
-        Err(failure) => Verdict::Failed(failure),
+    loop {
+        let failure = match attempt(port) {
+            Ok(verdict) => return verdict,
+            Err(failure) => failure,
+        };
+        if failure != Failure::Unreachable || port.wait(Pause::FIRST) == Patience::Spent {
+            return Verdict::Failed(failure);
+        }
     }
 }
 
