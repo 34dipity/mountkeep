@@ -29,6 +29,13 @@ fn the_tool_image_uses_the_toolchain_of_the_project() {
 }
 
 #[test]
+fn renovate_looks_up_samba_in_the_alpine_release_of_the_server_image() {
+    let release = version("verification/samba/Dockerfile", "FROM alpine:");
+    let branch = version(".github/renovate.json", "alpine?branch=v");
+    assert_eq!(release, branch);
+}
+
+#[test]
 fn the_fuzz_task_uses_the_nightly_of_the_tool_image() {
     let nightly = version(IMAGE, "toolchain install nightly-");
     assert_eq!(version("mise.toml", "cargo +nightly-"), nightly);
