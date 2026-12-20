@@ -8,6 +8,10 @@ const OCCUPANT: Sighting = Sighting {
     in_place: true,
     serves: false,
 };
+const ELSEWHERE: Sighting = Sighting {
+    in_place: false,
+    serves: true,
+};
 const UNRELATED: Sighting = Sighting {
     in_place: false,
     serves: false,
@@ -20,7 +24,21 @@ fn located(table: &[Sighting]) -> Located<usize> {
 #[test]
 fn the_share_in_its_place_is_expected_whatever_else_is_mounted() {
     assert_eq!(located(&[IN_PLACE]), Located::Expected);
+    assert_eq!(
+        located(&[ELSEWHERE, UNRELATED, IN_PLACE, ELSEWHERE]),
+        Located::Expected
+    );
     assert_eq!(located(&[OCCUPANT, IN_PLACE]), Located::Expected);
+}
+
+#[test]
+fn the_oldest_mount_of_the_share_is_reported_when_its_place_shows_something_else() {
+    assert_eq!(
+        located(&[UNRELATED, ELSEWHERE, ELSEWHERE]),
+        Located::Elsewhere(1)
+    );
+    assert_eq!(located(&[OCCUPANT, ELSEWHERE]), Located::Elsewhere(1));
+    assert_eq!(located(&[IN_PLACE, OCCUPANT]), Located::Elsewhere(0));
 }
 
 #[test]
