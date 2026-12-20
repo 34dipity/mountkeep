@@ -132,3 +132,16 @@ fn a_chosen_place_is_created_and_holds_the_share() {
     assert!(place.join("hello").is_file());
     assert_eq!(server.mounts(), [place]);
 }
+
+#[test]
+#[ignore = "needs Docker and the mountkeep-samba image"]
+fn a_share_mounted_elsewhere_is_not_mounted_again() {
+    let server = Server::started();
+    let (place, other) = (directory(), directory());
+    let url = server.url("guest", "mountkeep-place");
+    let mounted = format!("it: mounted at {}", place.display());
+    assert_report(start_at(&place, &url, &MOUNT), 0, &mounted);
+    let elsewhere = format!("{mounted} instead of {}", other.display());
+    assert_report(start_at(&other, &url, &MOUNT), 1, &elsewhere);
+    assert_eq!(server.mounts(), [place]);
+}
