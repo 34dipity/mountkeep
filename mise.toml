@@ -65,7 +65,7 @@ run = "mise run tools -- cargo kani --package mountkeep-core"
 [tasks.mutants]
 description = "Break the portable code in every way cargo-mutants knows, and fail if the tests miss one"
 run = [
-  "mkdir -p target/mutants/core target/mutants/shell",
+  "mise run tools -- mkdir -p target/mutants/core target/mutants/shell",
   "mise run tools -- cargo mutants --package mountkeep-core --output target/mutants/core",
   "mise run tools -- cargo mutants --package mountkeep --output target/mutants/shell",
 ]
@@ -73,7 +73,7 @@ run = [
 [tasks.fuzz]
 description = "Search for inputs that break the address, configuration, and mount table readers"
 run = [
-  "mkdir -p target/fuzz-corpus/address target/fuzz-corpus/config target/fuzz-corpus/table",
+  "mise run tools -- mkdir -p target/fuzz-corpus/address target/fuzz-corpus/config target/fuzz-corpus/table",
   "mise run fuzz:target address",
   "mise run fuzz:target config",
   "mise run fuzz:target table",
