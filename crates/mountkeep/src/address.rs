@@ -1,7 +1,7 @@
 use std::str::Utf8Error;
 
 use percent_encoding::percent_decode_str;
-use url::Url;
+use url::{Host, Url};
 
 const SCHEME: &str = "smb";
 
@@ -27,6 +27,7 @@ pub enum AddressError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Address {
     url: String,
+    host: String,
     share: String,
 }
 
@@ -39,9 +40,12 @@ impl Address {
         if url.password().is_some() {
             return Err(AddressError::Password);
         }
-        if url.host().is_none() {
-            return Err(AddressError::Server);
-        }
+        let host = match url.host() {
+            Some(Host::Domain(name)) => decoded(name)?,
+            Some(Host::Ipv4(address)) => address.to_string(),
+            Some(Host::Ipv6(address)) => address.to_string(),
+            None => return Err(AddressError::Server),
+        };
         if url.query().is_some() || url.fragment().is_some() {
             return Err(AddressError::Share);
         }
@@ -50,6 +54,7 @@ impl Address {
             return Err(AddressError::Share);
         }
         Ok(Self {
+            host,
             share,
             url: url.into(),
         })
@@ -58,6 +63,11 @@ impl Address {
     #[must_use]
     pub fn url(&self) -> &str {
         &self.url
+    }
+
+    #[must_use]
+    pub fn host(&self) -> &str {
+        &self.host
     }
 
     #[must_use]
@@ -88,6 +98,18 @@ mod tests {
         assert_eq!(full.share(), "写真 2026");
         let short = address("smb://nas/home");
         assert_eq!(short.url(), "smb://nas/home");
+    }
+
+    #[test]
+    fn a_host_is_a_decoded_name_or_an_ip_address_without_brackets() {
+        for (url, host) in [
+            ("smb://nas.example/home", "nas.example"),
+            ("smb://n%61s/home", "nas"),
+            ("smb://192.0.2.7/home", "192.0.2.7"),
+            ("smb://[2001:db8::7]/home", "2001:db8::7"),
+        ] {
+            assert_eq!(address(url).host(), host);
+        }
     }
 
     #[test]
