@@ -45,6 +45,7 @@ struct Launchd {
     loaded: bool,
     checks_until_unloaded: Option<usize>,
     unload_checks: usize,
+    refuses_bootstrap: bool,
     calls: Vec<Vec<PathBuf>>,
 }
 
@@ -103,6 +104,10 @@ impl Fake {
         launchd.unload_checks = unload_checks;
     }
 
+    pub(crate) fn refuse_bootstrap(&self) {
+        self.state().launchd.refuses_bootstrap = true;
+    }
+
     pub(crate) fn agent_is_loaded(&self) -> bool {
         self.state().launchd.loaded
     }
@@ -137,7 +142,9 @@ impl Launchd {
                 self.checks_until_unloaded = Some(self.unload_checks);
                 reply(true, "")
             },
-            "bootstrap" if self.loaded => reply(false, "Bootstrap failed"),
+            "bootstrap" if self.refuses_bootstrap || self.loaded => {
+                reply(false, "Bootstrap failed")
+            },
             "bootstrap" => {
                 self.loaded = true;
                 reply(true, "")

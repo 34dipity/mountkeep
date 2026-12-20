@@ -2,7 +2,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
 use crate::system::{Reply, System};
 
@@ -57,8 +57,8 @@ impl<'run, S: System> Agent<'run, S> {
         }
         fs::write(&self.property_list, render(program, config, &self.log))
             .with_context(|| format!("can't write {}", self.property_list.display()))?;
-        self.launchctl(&["bootstrap".as_ref(), &self.domain, &self.property_list])?;
-        Ok(())
+        let reply = self.launchctl(&["bootstrap".as_ref(), &self.domain, &self.property_list])?;
+        succeeded(&reply, "bootstrap")
     }
 
     pub(crate) fn state(&self) -> Result<State> {
@@ -75,6 +75,13 @@ impl<'run, S: System> Agent<'run, S> {
             .launchctl(arguments)
             .context("can't run launchctl")
     }
+}
+
+fn succeeded(reply: &Reply, operation: &str) -> Result<()> {
+    if reply.succeeded {
+        return Ok(());
+    }
+    bail!("launchctl {operation} failed: {}", reply.message.trim())
 }
 
 fn render(program: &Path, config: &Path, log: &Path) -> String {
@@ -142,5 +149,17 @@ mod tests {
             ])
         );
         assert_eq!(agent.state().expect("a state"), State::Loaded);
+    }
+
+    #[test]
+    fn a_refused_start_keeps_the_reason_of_launchd() {
+        let (system, home) = (Fake::default(), home());
+        system.refuse_bootstrap();
+        assert_eq!(
+            agent(&system, &home)
+                .install(PROGRAM.as_ref(), CONFIG.as_ref())
+                .map_err(|problem| problem.to_string()),
+            Err("launchctl bootstrap failed: Bootstrap failed".to_owned())
+        );
     }
 }
