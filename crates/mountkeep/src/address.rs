@@ -99,10 +99,16 @@ impl Address {
         &self.share
     }
 
-    /// Whether a mount of `mounted` gives this address what it asks for.
+    /// Whether a mount of `mounted` gives this address what it asks for, whoever mounted it when it names no user.
     #[must_use]
     pub fn is_served_by(&self, mounted: &Self) -> bool {
-        self.port == mounted.port
+        let user_matches = match (&self.user, &mounted.user) {
+            (None, _) => true,
+            (Some(wanted), Some(actual)) => wanted.eq_ignore_ascii_case(actual),
+            (Some(_), None) => false,
+        };
+        user_matches
+            && self.port == mounted.port
             && self.host.eq_ignore_ascii_case(&mounted.host)
             && self.share.eq_ignore_ascii_case(&mounted.share)
     }
@@ -126,6 +132,17 @@ mod tests {
 
     fn source(text: &str) -> Address {
         Address::from_mount_source(text).expect("a valid mount source")
+    }
+
+    #[test]
+    fn only_a_url_with_a_user_asks_who_mounted_the_share() {
+        let by_someone = source("//someone@nas/home");
+        assert!(address("smb://Someone@nas/home").is_served_by(&by_someone));
+        assert!(!address("smb://other@nas/home").is_served_by(&by_someone));
+        let by_nobody = source("//nas/home");
+        assert!(address("smb://nas/home").is_served_by(&by_nobody));
+        assert!(!address("smb://other@nas/home").is_served_by(&by_nobody));
+        assert!(address("smb://guest@nas/home").is_served_by(&source("//guest:@nas/home")));
     }
 
     #[test]
