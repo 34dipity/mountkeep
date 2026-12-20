@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+use crate::address::{Address, AddressError};
+
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("can't understand {path}")]
@@ -11,6 +13,8 @@ pub enum ConfigError {
     },
     #[error("{0} lists no [[share]]")]
     Empty(PathBuf),
+    #[error("the share `{name}` has an unusable url")]
+    Address { name: String, source: AddressError },
 }
 
 #[derive(Debug, Deserialize)]
@@ -22,16 +26,25 @@ struct Document {
 #[derive(Debug, Deserialize)]
 struct Entry {
     name: String,
+    url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Share {
     pub name: String,
+    pub address: Address,
 }
 
-impl From<Entry> for Share {
-    fn from(entry: Entry) -> Self {
-        Self { name: entry.name }
+impl TryFrom<Entry> for Share {
+    type Error = ConfigError;
+
+    fn try_from(entry: Entry) -> Result<Self, Self::Error> {
+        let Entry { name, url } = entry;
+        let address = match Address::from_url(&url) {
+            Ok(address) => address,
+            Err(source) => return Err(ConfigError::Address { name, source }),
+        };
+        Ok(Self { name, address })
     }
 }
 
@@ -44,5 +57,34 @@ pub fn interpret(path: &Path, text: &str) -> Result<Vec<Share>, ConfigError> {
     if document.share.is_empty() {
         return Err(ConfigError::Empty(path.to_owned()));
     }
-    Ok(document.share.into_iter().map(Share::from).collect())
+    document.share.into_iter().map(Share::try_from).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(text: &str) -> Result<Vec<Share>, ConfigError> {
+        interpret(Path::new("config.toml"), text)
+    }
+
+    fn outcome(text: &str) -> String {
+        read(text).map_or_else(
+            |problem| problem.to_string(),
+            |shares| format!("{shares:?}"),
+        )
+    }
+
+    #[test]
+    fn a_file_without_shares_is_refused() {
+        for text in ["", "share = []"] {
+            assert_eq!(outcome(text), "config.toml lists no [[share]]");
+        }
+    }
+
+    #[test]
+    fn an_unusable_url_names_its_share() {
+        let text = "[[share]]\nname = \"a\"\nurl = \"afp://nas/x\"";
+        assert_eq!(outcome(text), "the share `a` has an unusable url");
+    }
 }
