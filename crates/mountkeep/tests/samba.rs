@@ -6,7 +6,7 @@ use std::fs;
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const IMAGE: &str = "mountkeep-samba";
 const PROGRAM: &str = env!("CARGO_BIN_EXE_mountkeep");
@@ -39,6 +39,14 @@ impl Server {
         let options = ["--detach", "--rm", "--publish", &publication];
         let name = ["--name", &self.container, IMAGE];
         docker(&[&["run"][..], &options, &name].concat());
+    }
+
+    fn pause(&self) {
+        docker(&["pause", &self.container]);
+    }
+
+    fn resume(&self) {
+        docker(&["unpause", &self.container]);
     }
 
     fn url(&self, login: &str, share: &str) -> String {
@@ -190,6 +198,23 @@ fn two_programs_at_once_mount_a_share_once() {
         assert_report(program, 0, "it: mounted at /Volumes/mountkeep-twice");
     }
     assert_eq!(server.mounts().len(), 1);
+}
+
+#[test]
+#[ignore = "needs Docker and the mountkeep-samba image"]
+fn a_status_never_waits_for_the_server_of_a_mounted_share() {
+    let server = Server::started();
+    let url = server.url("guest", "mountkeep-silent");
+    let mounted = "it: mounted at /Volumes/mountkeep-silent";
+    assert_report(start(&url, &MOUNT), 0, mounted);
+    server.pause();
+    let asked = Instant::now();
+    let status = start(&url, &["status"]).wait_with_output();
+    let answered = asked.elapsed();
+    server.resume();
+    let report = status.expect("a finished program").stdout;
+    assert_eq!(String::from_utf8_lossy(&report).trim_end(), mounted);
+    assert!(answered < Duration::from_secs(2));
 }
 
 #[test]
