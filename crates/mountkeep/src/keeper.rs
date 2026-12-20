@@ -44,9 +44,10 @@ impl<'run, S: System> Keeper<'run, S> {
             Verdict::Failed(Failure::Unreachable) => {
                 format!("{}:{} is unreachable", address.host(), address.port())
             },
-            Verdict::Elsewhere(_) | Verdict::Occupied(_) | Verdict::Failed(_) => {
-                "not mounted".to_owned()
+            Verdict::Occupied(Mount { source, .. }) => {
+                format!("{expected} is taken by {}", source.display())
             },
+            Verdict::Elsewhere(_) | Verdict::Failed(_) => "not mounted".to_owned(),
         };
         format!("{}: {reason}", self.share.name)
     }
@@ -151,6 +152,27 @@ mod tests {
             address: Address::from_url(URL).expect("a valid address"),
             mount_point,
         }
+    }
+
+    fn described(verdict: &Verdict<Mount>) -> String {
+        let share = share(MountPoint::SystemDefault("/Volumes/home".into()));
+        Keeper::new(&Fake::default(), &share, ONCE).describe(verdict)
+    }
+
+    fn mount(source: &str, point: &str) -> Mount {
+        Mount {
+            kind: "smbfs".into(),
+            source: source.into(),
+            point: point.into(),
+        }
+    }
+
+    #[test]
+    fn an_occupied_place_names_what_stands_there() {
+        assert_eq!(
+            described(&Verdict::Occupied(mount("//other/home", "/Volumes/home"))),
+            "photos: /Volumes/home is taken by //other/home"
+        );
     }
 
     #[test]
