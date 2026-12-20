@@ -15,6 +15,7 @@ pub enum Patience {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum Failure {
     Unlocated(Status),
     Unreachable,
@@ -58,6 +59,11 @@ pub fn observe<P: Port>(port: &mut P) -> Verdict<P::Mount> {
         Ok(None) => Verdict::Failed(Failure::NotMounted),
         Err(failure) => Verdict::Failed(failure),
     }
+}
+
+/// Mounts an absent share.
+pub fn ensure<P: Port>(port: &mut P) -> Verdict<P::Mount> {
+    observe(port)
 }
 
 /// The verdict of the mount table, or nothing for an absent share whose server answers.

@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 
 use mountkeep_core::{
-    Failure, Located, Patience, Pause, Port, Reach, Refusal, Status, Verdict, observe,
+    Failure, Located, Patience, Pause, Port, Reach, Refusal, Status, Verdict, ensure, observe,
 };
 
 #[derive(Debug, Default)]
@@ -41,6 +41,23 @@ impl Port for Script {
 
 const STATUS: Status = Status::new(-6602);
 const UNEXPLAINED: Refusal = Refusal::Unexplained(STATUS);
+
+#[test]
+fn a_mounted_share_is_judged_by_the_table_alone() {
+    for (located, verdict) in [
+        (Located::Expected, Verdict::Mounted),
+        (Located::Elsewhere("other"), Verdict::Elsewhere("other")),
+        (Located::Occupied("other"), Verdict::Occupied("other")),
+    ] {
+        let mut port = Script {
+            tables: [Ok(located)].into(),
+            ..Script::default()
+        };
+        assert_eq!(ensure(&mut port), verdict);
+        assert_eq!(port.mounted, 0);
+        assert_eq!(port.pauses, [0_u16; 0]);
+    }
+}
 
 #[test]
 fn an_observation_reports_what_it_sees_and_never_mounts() {
