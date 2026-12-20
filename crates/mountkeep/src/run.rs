@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -31,6 +32,9 @@ enum Action {
     Mount {
         /// The shares to mount [default: all]
         names: Vec<String>,
+        /// Keep trying while a server is unreachable, for this many seconds
+        #[arg(long, value_name = "SECONDS", require_equals = true)]
+        wait: Option<u32>,
     },
 }
 
@@ -50,11 +54,12 @@ pub fn run<S: System>(arguments: Arguments, home: &Path, system: &S) -> Result<O
     match arguments.action {
         Action::Status { names } => {
             let shares = config::select(config::load(&config)?, &names)?;
-            each(system, &shares, observe)
+            each(system, &shares, Duration::ZERO, observe)
         },
-        Action::Mount { names } => {
+        Action::Mount { names, wait } => {
             let shares = config::select(config::load(&config)?, &names)?;
-            each(system, &shares, ensure)
+            let wait = Duration::from_secs(wait.unwrap_or_default().into());
+            each(system, &shares, system.now().saturating_add(wait), ensure)
         },
     }
 }
@@ -62,11 +67,12 @@ pub fn run<S: System>(arguments: Arguments, home: &Path, system: &S) -> Result<O
 fn each<'run, S: System>(
     system: &'run S,
     shares: &'run [Share],
+    deadline: Duration,
     judge: fn(&mut Keeper<'run, S>) -> Verdict<Mount>,
 ) -> Result<Outcome> {
     let mut outcome = Outcome::Fulfilled;
     for share in shares {
-        let mut keeper = Keeper::new(system, share);
+        let mut keeper = Keeper::new(system, share, deadline);
         let verdict = judge(&mut keeper);
         system.print(channel_of(&verdict), &keeper.describe(&verdict))?;
         if verdict != Verdict::Mounted {
@@ -79,6 +85,7 @@ fn each<'run, S: System>(
 #[cfg(test)]
 mod tests {
     use std::iter::once;
+    use std::time::Duration;
 
     use tempfile::TempDir;
 
@@ -198,6 +205,22 @@ mod tests {
         assert_eq!(desk.run("mount photos"), "Unfulfilled");
         assert_eq!(desk.system.mount_calls().len(), 1);
         assert_eq!(desk.system.sleeps().len(), 0);
+    }
+
+    #[test]
+    fn a_limited_wait_ends_at_its_deadline() {
+        let desk = Desk::configured();
+        desk.system.silence("nas");
+        desk.system.sleep(Duration::from_secs(5));
+        assert_eq!(desk.run("mount photos --wait=10"), "Unfulfilled");
+        assert_eq!(
+            desk.system.sleeps(),
+            [5, 1, 2, 4, 3].map(Duration::from_secs)
+        );
+        assert_eq!(
+            desk.system.lines().last(),
+            Some(&err("photos: nas:445 is unreachable"))
+        );
     }
 
     #[test]

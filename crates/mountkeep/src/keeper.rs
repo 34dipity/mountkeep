@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use mountkeep_core::{Failure, Located, Patience, Pause, Port, Reach, Refusal, Status, Verdict};
 
 use crate::config::Share;
@@ -9,11 +11,16 @@ use crate::table::{self, Mount};
 pub(crate) struct Keeper<'run, S> {
     system: &'run S,
     share: &'run Share,
+    deadline: Duration,
 }
 
 impl<'run, S: System> Keeper<'run, S> {
-    pub(crate) const fn new(system: &'run S, share: &'run Share) -> Self {
-        Self { system, share }
+    pub(crate) const fn new(system: &'run S, share: &'run Share, deadline: Duration) -> Self {
+        Self {
+            system,
+            share,
+            deadline,
+        }
     }
 
     pub(crate) fn describe(&self, verdict: &Verdict<Mount>) -> String {
@@ -57,7 +64,13 @@ impl<S: System> Port for Keeper<'_, S> {
         self.system.mount(self.share.address.url(), None).outcome()
     }
 
-    fn wait(&mut self, _pause: Pause) -> Patience {
-        Patience::Spent
+    fn wait(&mut self, pause: Pause) -> Patience {
+        let left = self.deadline.saturating_sub(self.system.now());
+        let pause = Duration::from_secs(pause.seconds().into()).min(left);
+        if pause.is_zero() {
+            return Patience::Spent;
+        }
+        self.system.sleep(pause);
+        Patience::Remains
     }
 }
