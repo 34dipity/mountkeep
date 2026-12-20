@@ -160,3 +160,13 @@ fn a_taken_place_is_never_mounted_over() {
     assert_report(start_at(&place, &rival, &MOUNT), 1, &taken);
     assert_eq!(server.mounts(), [place]);
 }
+
+#[test]
+#[ignore = "needs Docker and the mountkeep-samba image"]
+fn refused_credentials_end_the_wait_and_mount_nothing() {
+    let server = Server::started();
+    let url = server.url("mountkeep-nobody", "mountkeep-private");
+    let refused = "it: 127.0.0.1 refused the saved password; connect once in Finder and save it in the Keychain";
+    assert_report(start(&url, &MOUNT), 1, refused);
+    assert_eq!(server.mounts().len(), 0);
+}
