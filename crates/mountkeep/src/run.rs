@@ -334,6 +334,16 @@ mod tests {
     }
 
     #[test]
+    fn a_share_that_another_program_mounts_first_is_not_mounted_again() {
+        let desk = Desk::configured();
+        desk.system
+            .lose_next_turn("//me@nas/photos", "/Volumes/photos");
+        assert_eq!(desk.run("mount photos"), "Fulfilled");
+        assert_eq!(desk.system.mount_calls(), []);
+        assert_eq!(desk.system.turns(), ["nas:445/photos"]);
+    }
+
+    #[test]
     fn a_finished_mount_is_reported_while_another_share_waits() {
         let desk = Desk::configured();
         desk.system.answer_after_reports(1);

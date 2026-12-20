@@ -28,6 +28,9 @@ struct State {
     sleeps: Vec<Duration>,
     table: Vec<Mount>,
     placements: Vec<Mount>,
+    rivals: Vec<Mount>,
+    turns: Vec<String>,
+    refuses_turns: bool,
     status: i32,
     mount_calls: Vec<(String, Option<PathBuf>)>,
     silent: Vec<String>,
@@ -61,6 +64,19 @@ impl Fake {
 
     pub(crate) fn place_next_mount(&self, source: &str, point: &str) {
         self.state().placements.push(smb(source, point));
+    }
+
+    /// Lets another program finish its mount before the next turn.
+    pub(crate) fn lose_next_turn(&self, source: &str, point: &str) {
+        self.state().rivals.push(smb(source, point));
+    }
+
+    pub(crate) fn refuse_turns(&self) {
+        self.state().refuses_turns = true;
+    }
+
+    pub(crate) fn turns(&self) -> Vec<String> {
+        self.state().turns.clone()
     }
 
     pub(crate) fn sleeps(&self) -> Vec<Duration> {
@@ -199,6 +215,18 @@ impl System for Fake {
             state.table.push(mount);
         }
         Status::new(state.status)
+    }
+
+    fn alone<T>(&self, share: &str, work: impl FnOnce() -> T) -> io::Result<T> {
+        let mut state = self.state();
+        if state.refuses_turns {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        state.turns.push(share.to_owned());
+        let mut finished = std::mem::take(&mut state.rivals);
+        state.table.append(&mut finished);
+        drop(state);
+        Ok(work())
     }
 
     fn now(&self) -> Duration {

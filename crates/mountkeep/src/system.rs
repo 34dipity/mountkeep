@@ -35,6 +35,8 @@ pub trait System: Sync {
     fn answers(&self, host: &str, port: u16) -> bool;
     /// Mounts the URL at `directory`, or below `/Volumes` without one, and never opens a dialog.
     fn mount(&self, url: &str, directory: Option<&Path>) -> Status;
+    /// Finishes `work` before another program of the user starts its own work on the same share.
+    fn alone<T>(&self, share: &str, work: impl FnOnce() -> T) -> io::Result<T>;
     /// The time since a fixed moment before the program's first question.
     fn now(&self) -> Duration;
     fn sleep(&self, duration: Duration);

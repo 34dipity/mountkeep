@@ -72,6 +72,11 @@ impl<'run, S: System> Keeper<'run, S> {
         format!("{}: {reason}", self.share.name)
     }
 
+    fn look(&self) -> Result<Located<Mount>, Status> {
+        let mounts = self.system.mounts().map_err(|error| status(&error))?;
+        Ok(table::find(&self.share.address, &self.expected, mounts))
+    }
+
     fn announce(&mut self) {
         if self.announced {
             return;
@@ -92,8 +97,7 @@ impl<S: System> Port for Keeper<'_, S> {
     type Mount = Mount;
 
     fn locate(&mut self) -> Result<Located<Mount>, Status> {
-        let mounts = self.system.mounts().map_err(|error| status(&error))?;
-        Ok(table::find(&self.share.address, &self.expected, mounts))
+        self.look()
     }
 
     fn reach(&mut self) -> Reach {
@@ -114,9 +118,16 @@ impl<S: System> Port for Keeper<'_, S> {
                 Some(self.expected.as_path())
             },
         };
+        let address = &self.share.address;
+        let turn = format!("{}:{}/{}", address.host(), address.port(), address.share())
+            .to_ascii_lowercase();
         self.system
-            .mount(self.share.address.url(), directory)
-            .outcome()
+            .alone(&turn, || match self.look() {
+                Ok(Located::Absent) => self.system.mount(address.url(), directory).outcome(),
+                Ok(Located::Expected | Located::Elsewhere(_) | Located::Occupied(_)) => Ok(()),
+                Err(status) => Err(Refusal::Unexplained(status)),
+            })
+            .map_err(|error| Refusal::Unexplained(status(&error)))?
     }
 
     fn wait(&mut self, pause: Pause) -> Patience {
@@ -210,6 +221,29 @@ mod tests {
             described(&Verdict::Elsewhere(mount("//nas/home", "/Volumes/home-1"))),
             "photos: mounted at /Volumes/home-1 instead of /Volumes/home"
         );
+    }
+
+    #[test]
+    fn every_spelling_of_a_share_takes_the_same_turn() {
+        let system = Fake::default();
+        for url in ["smb://nas/home", "smb://me@NAS:445/Home"] {
+            let mut share = share(MountPoint::SystemDefault("/Volumes/home".into()));
+            share.address = Address::from_url(url).expect("a valid address");
+            let verdict = ensure(&mut Keeper::new(&system, &share, ONCE));
+            assert_eq!(verdict, Verdict::Failed(Failure::NotMounted));
+        }
+        assert_eq!(system.turns(), ["nas:445/home"; 2]);
+    }
+
+    #[test]
+    fn a_share_without_a_turn_is_not_mounted() {
+        let system = Fake::default();
+        system.refuse_turns();
+        let share = share(MountPoint::SystemDefault("/Volumes/home".into()));
+        let verdict = ensure(&mut Keeper::new(&system, &share, ONCE));
+        let refusal = Refusal::Unexplained(Status::new(macos::EIO));
+        assert_eq!(verdict, Verdict::Failed(Failure::Refused(refusal)));
+        assert_eq!(system.mount_calls(), []);
     }
 
     fn refused(refusal: Refusal) -> String {
