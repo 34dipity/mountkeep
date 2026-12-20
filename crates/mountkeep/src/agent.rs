@@ -1,4 +1,5 @@
 use std::fs;
+use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -73,8 +74,13 @@ impl<'run, S: System> Agent<'run, S> {
 
     pub(crate) fn uninstall(&self) -> Result<()> {
         self.unload()?;
-        fs::remove_file(&self.property_list)
-            .with_context(|| format!("can't remove {}", self.property_list.display()))
+        match fs::remove_file(&self.property_list) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => {
+                Err(error).with_context(|| format!("can't remove {}", self.property_list.display()))
+            },
+        }
     }
 
     pub(crate) fn state(&self) -> Result<State> {
@@ -290,6 +296,16 @@ mod tests {
             install(&agent(&system, &home)),
             Err("launchctl bootout failed: Boot-out failed".to_owned())
         );
+    }
+
+    fn uninstall(agent: &Agent<'_, Fake>) -> Result<(), String> {
+        agent.uninstall().map_err(|problem| problem.to_string())
+    }
+
+    #[test]
+    fn an_absent_agent_is_already_uninstalled() {
+        let (system, home) = (Fake::default(), home());
+        assert_eq!(uninstall(&agent(&system, &home)), Ok(()));
     }
 
     #[test]
