@@ -319,6 +319,35 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_reads_every_value_of_the_property_list_back() {
+        let (system, home) = (Fake::default(), home());
+        let agent = agent(&system, &home);
+        assert_eq!(install(&agent), Ok(()));
+        let log = agent.log().to_str().expect("a text path");
+        for (key, format, value) in [
+            ("Label", "raw", "dev.mountkeep.login"),
+            (
+                "ProgramArguments",
+                "json",
+                r#"["/Users/a&b/bin/mountkeep","--config","/Users/a&b/<config>.toml","mount","--wait"]"#,
+            ),
+            ("RunAtLoad", "raw", "true"),
+            ("LimitLoadToSessionType", "raw", "Aqua"),
+            ("StandardOutPath", "raw", log),
+            ("StandardErrorPath", "raw", log),
+        ] {
+            let output = std::process::Command::new("/usr/bin/plutil")
+                .args(["-extract", key, format, "-n", "-o", "-"])
+                .arg(agent.property_list())
+                .output()
+                .expect("plutil runs");
+            let text = String::from_utf8_lossy(&output.stdout).replace("\\/", "/");
+            assert_eq!(text, value);
+        }
+    }
+
     #[test]
     fn a_refused_start_keeps_the_reason_of_launchd() {
         let (system, home) = (Fake::default(), home());
