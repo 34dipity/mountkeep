@@ -48,6 +48,49 @@ impl Pause {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Attempts(u8);
+
+impl Attempts {
+    pub const LIMIT: u8 = 5;
+    const NONE: Self = Self(0);
+
+    fn next(self) -> Option<Self> {
+        let spent = self.0.saturating_add(1);
+        (spent < Self::LIMIT).then_some(Self(spent))
+    }
+}
+
+/// How long to pause before the next attempt, and how many failures of the limited kind came before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    pause: Pause,
+    attempts: Attempts,
+}
+
+impl Progress {
+    pub const START: Self = Self {
+        pause: Pause::FIRST,
+        attempts: Attempts::NONE,
+    };
+
+    /// The progress after one more failure, or nothing when no attempt may follow it.
+    #[must_use]
+    pub fn after(self, failure: Failure) -> Option<Self> {
+        let attempts = match failure {
+            Failure::Unreachable => self.attempts,
+            Failure::Refused(Refusal::Unexplained(_)) => self.attempts.next()?,
+            Failure::Unlocated(_)
+            | Failure::NotMounted
+            | Failure::Refused(Refusal::Credentials | Refusal::MissingShare) => return None,
+        };
+        Some(Self {
+            pause: self.pause.next(),
+            attempts,
+        })
+    }
+}
+
 pub trait Port {
     type Mount;
 
@@ -66,18 +109,21 @@ pub fn observe<P: Port>(port: &mut P) -> Verdict<P::Mount> {
     }
 }
 
-/// Mounts an absent share, and waits for an unreachable server while the port's patience remains.
+/// Mounts an absent share, and repeats a failed attempt while `Progress` and the port's patience allow it.
 pub fn ensure<P: Port>(port: &mut P) -> Verdict<P::Mount> {
-    let mut pause = Pause::FIRST;
+    let mut progress = Progress::START;
     loop {
         let failure = match attempt(port) {
             Ok(verdict) => return verdict,
             Err(failure) => failure,
         };
-        if failure != Failure::Unreachable || port.wait(pause) == Patience::Spent {
+        let Some(next) = progress.after(failure) else {
             return Verdict::Failed(failure);
+        };
+        match port.wait(progress.pause) {
+            Patience::Remains => progress = next,
+            Patience::Spent => return Verdict::Failed(failure),
         }
-        pause = pause.next();
     }
 }
 
