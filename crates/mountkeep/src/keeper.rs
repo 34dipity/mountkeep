@@ -54,7 +54,7 @@ impl<S: System> Port for Keeper<'_, S> {
     }
 
     fn mount(&mut self) -> Result<(), Refusal> {
-        Ok(())
+        self.system.mount(self.share.address.url(), None).outcome()
     }
 
     fn wait(&mut self, _pause: Pause) -> Patience {

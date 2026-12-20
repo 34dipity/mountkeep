@@ -2,11 +2,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use mountkeep_core::{Verdict, observe};
+use mountkeep_core::{Verdict, ensure, observe};
 
-use crate::config;
+use crate::config::{self, Share};
 use crate::keeper::Keeper;
 use crate::system::{System, channel_of};
+use crate::table::Mount;
 
 /// Mounts the network shares a Mac should have, at login and on demand.
 #[derive(Debug, Parser)]
@@ -26,6 +27,11 @@ enum Action {
         /// The shares to report [default: all]
         names: Vec<String>,
     },
+    /// Mount the shares that are missing, without ever opening a dialog
+    Mount {
+        /// The shares to mount [default: all]
+        names: Vec<String>,
+    },
 }
 
 /// Whether the Mac is in the state that the command asks for.
@@ -43,18 +49,31 @@ pub fn run<S: System>(arguments: Arguments, home: &Path, system: &S) -> Result<O
     };
     match arguments.action {
         Action::Status { names } => {
-            let mut outcome = Outcome::Fulfilled;
-            for share in config::select(config::load(&config)?, &names)? {
-                let mut keeper = Keeper::new(system, &share);
-                let verdict = observe(&mut keeper);
-                system.print(channel_of(&verdict), &keeper.describe(&verdict))?;
-                if verdict != Verdict::Mounted {
-                    outcome = Outcome::Unfulfilled;
-                }
-            }
-            Ok(outcome)
+            let shares = config::select(config::load(&config)?, &names)?;
+            each(system, &shares, observe)
+        },
+        Action::Mount { names } => {
+            let shares = config::select(config::load(&config)?, &names)?;
+            each(system, &shares, ensure)
         },
     }
+}
+
+fn each<'run, S: System>(
+    system: &'run S,
+    shares: &'run [Share],
+    judge: fn(&mut Keeper<'run, S>) -> Verdict<Mount>,
+) -> Result<Outcome> {
+    let mut outcome = Outcome::Fulfilled;
+    for share in shares {
+        let mut keeper = Keeper::new(system, share);
+        let verdict = judge(&mut keeper);
+        system.print(channel_of(&verdict), &keeper.describe(&verdict))?;
+        if verdict != Verdict::Mounted {
+            outcome = Outcome::Unfulfilled;
+        }
+    }
+    Ok(outcome)
 }
 
 #[cfg(test)]
@@ -153,6 +172,22 @@ mod tests {
                 out("work: mounted at /Volumes/files"),
                 out("music: mounted at /Volumes/music"),
             ]
+        );
+    }
+
+    #[test]
+    fn a_mount_is_fulfilled_when_the_share_is_in_place() {
+        let desk = Desk::configured();
+        desk.system
+            .place_next_mount("//me@nas/photos", "/Volumes/photos");
+        assert_eq!(desk.run("mount photos"), "Fulfilled");
+        assert_eq!(
+            desk.system.lines(),
+            [out("photos: mounted at /Volumes/photos")]
+        );
+        assert_eq!(
+            desk.system.mount_calls(),
+            [("smb://nas/photos".to_owned(), None)]
         );
     }
 

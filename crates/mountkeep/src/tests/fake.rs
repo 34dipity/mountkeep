@@ -21,6 +21,9 @@ pub(crate) struct Fake {
 struct State {
     now: Duration,
     table: Vec<Mount>,
+    placements: Vec<Mount>,
+    status: i32,
+    mount_calls: Vec<(String, Option<PathBuf>)>,
     silent: Vec<String>,
     lines: Vec<(Channel, String)>,
 }
@@ -32,6 +35,14 @@ impl Fake {
 
     pub(crate) fn list_mount(&self, source: &str, point: &str) {
         self.state().table.push(smb(source, point));
+    }
+
+    pub(crate) fn place_next_mount(&self, source: &str, point: &str) {
+        self.state().placements.push(smb(source, point));
+    }
+
+    pub(crate) fn mount_calls(&self) -> Vec<(String, Option<PathBuf>)> {
+        self.state().mount_calls.clone()
     }
 
     pub(crate) fn silence(&self, host: &str) {
@@ -61,8 +72,16 @@ impl System for Fake {
         !self.state().silent.iter().any(|silent| silent == host)
     }
 
-    fn mount(&self, _url: &str, _directory: Option<&Path>) -> Status {
-        Status::new(0)
+    fn mount(&self, url: &str, directory: Option<&Path>) -> Status {
+        let mut state = self.state();
+        state
+            .mount_calls
+            .push((url.to_owned(), directory.map(Path::to_owned)));
+        if state.status == 0 && !state.placements.is_empty() {
+            let mount = state.placements.remove(0);
+            state.table.push(mount);
+        }
+        Status::new(state.status)
     }
 
     fn now(&self) -> Duration {
