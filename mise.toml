@@ -10,11 +10,19 @@ lefthook = "2.2.2"
 
 [tasks.fmt]
 description = "Format Rust and TOML"
-run = ["cargo fmt --all", "taplo fmt"]
+run = [
+  "cargo fmt --all",
+  "rustfmt --edition 2024 fuzz/fuzz_targets/*.rs",
+  "taplo fmt",
+]
 
 [tasks."fmt:check"]
 description = "Fail if anything is unformatted"
-run = ["cargo fmt --all --check", "taplo fmt --check"]
+run = [
+  "cargo fmt --all --check",
+  "rustfmt --edition 2024 --check fuzz/fuzz_targets/*.rs",
+  "taplo fmt --check",
+]
 
 [tasks.clippy]
 description = "Lint every target with the workspace's strict lint set"
@@ -51,6 +59,37 @@ run = "dotfiles bounded run --image \"$(docker image inspect mountkeep-tools | j
 [tasks.kani]
 description = "Prove the decision core's properties"
 run = "mise run tools -- cargo kani --package mountkeep-core"
+
+[tasks.mutants]
+description = "Break the portable code in every way cargo-mutants knows, and fail if the tests miss one"
+run = [
+  "mkdir -p target/mutants/core target/mutants/shell",
+  "mise run tools -- cargo mutants --package mountkeep-core --output target/mutants/core",
+  "mise run tools -- cargo mutants --package mountkeep --output target/mutants/shell",
+]
+
+[tasks.fuzz]
+description = "Search for inputs that break the address, configuration, and mount table readers"
+run = [
+  "mkdir -p target/fuzz-corpus/address target/fuzz-corpus/config target/fuzz-corpus/table",
+  "mise run fuzz:target address",
+  "mise run fuzz:target config",
+  "mise run fuzz:target table",
+]
+
+[tasks."fuzz:target"]
+description = "Fuzz one reader for a fixed number of runs"
+hide = true
+usage = 'arg "<target>"'
+run = "mise run tools -- cargo +nightly-2026-08-21 fuzz run --target-dir target/fuzz $usage_target target/fuzz-corpus/$usage_target fuzz/corpus/$usage_target -- -runs=1000000 -seed=1 -rss_limit_mb=1024 -timeout=10"
+
+[tasks.mutants]
+description = "Break the portable code in every way cargo-mutants knows, and fail if the tests miss one"
+run = [
+  "mkdir -p target/mutants/core target/mutants/shell",
+  "mise run tools -- cargo mutants --package mountkeep-core --output target/mutants/core",
+  "mise run tools -- cargo mutants --package mountkeep --output target/mutants/shell",
+]
 
 [tasks.deny]
 description = "Check dependency licenses, advisories, and sources"

@@ -1,0 +1,9 @@
+cap_lints = true
+timeout_multiplier = 3.0
+minimum_test_timeout = 60.0
+exclude_globs = [
+  "crates/mountkeep-core/src/proofs.rs",
+  "crates/mountkeep/src/main.rs",
+  "crates/mountkeep/src/macos.rs",
+  "crates/mountkeep/src/macos/**",
+]
