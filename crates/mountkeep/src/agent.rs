@@ -87,7 +87,7 @@ fn succeeded(reply: &Reply, operation: &str) -> Result<()> {
 }
 
 fn render(program: &Path, config: &Path, log: &Path) -> String {
-    let (program, config, log) = (program.display(), config.display(), log.display());
+    let (program, config, log) = (escaped(program), escaped(config), escaped(log));
     format!(
         r#"{PROLOG}
 <plist version="1.0">
@@ -114,6 +114,13 @@ fn render(program: &Path, config: &Path, log: &Path) -> String {
 </plist>
 "#
     )
+}
+
+fn escaped(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 #[cfg(test)]
@@ -161,6 +168,18 @@ mod tests {
             .install(PROGRAM.as_ref(), CONFIG.as_ref())
             .expect("an installed agent");
         assert!(agent.log().parent().is_some_and(Path::is_dir));
+    }
+
+    #[test]
+    fn a_path_with_markup_is_escaped() {
+        let (system, home) = (Fake::default(), home());
+        let agent = agent(&system, &home);
+        agent
+            .install(PROGRAM.as_ref(), CONFIG.as_ref())
+            .expect("an installed agent");
+        let document = fs::read_to_string(agent.property_list()).expect("a property list");
+        assert!(document.contains("<string>/Users/a&amp;b/bin/mountkeep</string>"));
+        assert!(document.contains("<string>/Users/a&amp;b/&lt;config&gt;.toml</string>"));
     }
 
     #[test]
