@@ -51,9 +51,11 @@ impl<'run, S: System> Agent<'run, S> {
     }
 
     pub(crate) fn install(&self, program: &Path, config: &Path) -> Result<()> {
-        if let Some(directory) = self.property_list.parent() {
-            fs::create_dir_all(directory)
-                .with_context(|| format!("can't create {}", directory.display()))?;
+        for path in [&self.property_list, &self.log] {
+            if let Some(directory) = path.parent() {
+                fs::create_dir_all(directory)
+                    .with_context(|| format!("can't create {}", directory.display()))?;
+            }
         }
         fs::write(&self.property_list, render(program, config, &self.log))
             .with_context(|| format!("can't write {}", self.property_list.display()))?;
@@ -149,6 +151,16 @@ mod tests {
             ])
         );
         assert_eq!(agent.state().expect("a state"), State::Loaded);
+    }
+
+    #[test]
+    fn an_installed_agent_finds_the_directory_of_its_log() {
+        let (system, home) = (Fake::default(), home());
+        let agent = agent(&system, &home);
+        agent
+            .install(PROGRAM.as_ref(), CONFIG.as_ref())
+            .expect("an installed agent");
+        assert!(agent.log().parent().is_some_and(Path::is_dir));
     }
 
     #[test]
