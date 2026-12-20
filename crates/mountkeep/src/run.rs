@@ -14,10 +14,17 @@ use crate::system::{Channel, System, channel_of};
 use crate::table::Mount;
 
 const FOREVER: &str = "forever";
+const CONFIGURATION_HELP: &str = r#"Configuration:
+  [[share]]
+  name = "photos"
+  url = "smb://nas/photos"
+  mount_point = "/Users/me/photos"  # optional; the default is /Volumes/<share>
+
+Passwords come from the Keychain, where Finder saves them."#;
 
 /// Mounts the network shares a Mac should have, at login and on demand.
 #[derive(Debug, Parser)]
-#[command(name = "mountkeep", version)]
+#[command(name = "mountkeep", version, after_help = CONFIGURATION_HELP)]
 pub struct Arguments {
     /// The file that lists the shares [default: ~/.config/mountkeep/config.toml]
     #[arg(long, global = true, value_name = "FILE")]
@@ -508,6 +515,26 @@ mod tests {
             Desk::new().run("agent install --config missing.toml"),
             format!("can't read {}/missing.toml", directory.display())
         );
+    }
+
+    #[test]
+    fn the_help_shows_a_configuration_that_works() {
+        let help = Desk::new().run("--help");
+        let example: Vec<_> = help
+            .lines()
+            .skip_while(|line| *line != "Configuration:")
+            .skip(1)
+            .take_while(|line| !line.is_empty())
+            .collect();
+        let places = config::interpret(Path::new("help"), &example.join("\n"))
+            .map(|shares| {
+                shares
+                    .iter()
+                    .map(|share| share.mount_point.path().to_owned())
+                    .collect()
+            })
+            .map_err(|problem| problem.to_string());
+        assert_eq!(places, Ok(vec![PathBuf::from("/Users/me/photos")]));
     }
 
     #[test]
