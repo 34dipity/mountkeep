@@ -84,13 +84,14 @@ impl<'run, S: System> Agent<'run, S> {
         if self.state()? == State::Unloaded {
             return Ok(());
         }
-        self.launchctl(&["bootout".as_ref(), &self.service])?;
+        let reply = self.launchctl(&["bootout".as_ref(), &self.service])?;
         for _ in 0..UNLOAD_CHECKS {
             if self.state()? == State::Unloaded {
                 return Ok(());
             }
             self.system.sleep(UNLOAD_CHECK_PAUSE);
         }
+        succeeded(&reply, "bootout")?;
         bail!("launchd still runs {LABEL}")
     }
 
@@ -272,6 +273,17 @@ mod tests {
         );
         let document = fs::read_to_string(agent.property_list()).expect("a property list");
         assert_eq!(document, "older");
+    }
+
+    #[test]
+    fn a_refused_stop_keeps_the_reason_of_launchd() {
+        let (system, home) = (Fake::default(), home());
+        system.load_agent(0);
+        system.refuse_bootout();
+        assert_eq!(
+            install(&agent(&system, &home)),
+            Err("launchctl bootout failed: Boot-out failed".to_owned())
+        );
     }
 
     #[test]

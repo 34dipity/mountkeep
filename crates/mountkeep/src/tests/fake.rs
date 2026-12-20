@@ -46,6 +46,7 @@ struct Launchd {
     checks_until_unloaded: Option<usize>,
     unload_checks: usize,
     refuses_bootstrap: bool,
+    refuses_bootout: bool,
     calls: Vec<Vec<PathBuf>>,
 }
 
@@ -108,6 +109,10 @@ impl Fake {
         self.state().launchd.refuses_bootstrap = true;
     }
 
+    pub(crate) fn refuse_bootout(&self) {
+        self.state().launchd.refuses_bootout = true;
+    }
+
     pub(crate) fn agent_is_loaded(&self) -> bool {
         self.state().launchd.loaded
     }
@@ -138,6 +143,7 @@ impl Launchd {
                 };
                 reply(self.loaded, "Could not find service")
             },
+            "bootout" if self.refuses_bootout => reply(false, "Boot-out failed"),
             "bootout" => {
                 self.checks_until_unloaded = Some(self.unload_checks);
                 reply(true, "")
