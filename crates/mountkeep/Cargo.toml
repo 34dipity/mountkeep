@@ -1,0 +1,40 @@
+[package]
+name = "mountkeep"
+description = "Mounts the network shares a Mac should have, at login and on demand."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+keywords = ["smb", "mount", "nas", "macos"]
+categories = ["command-line-utilities"]
+
+[dependencies]
+mountkeep-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+percent-encoding.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+url.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+objc2-core-foundation = { workspace = true, features = [
+  "std",
+  "CFArray",
+  "CFDictionary",
+  "CFNumber",
+  "CFString",
+  "CFURL",
+] }
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
