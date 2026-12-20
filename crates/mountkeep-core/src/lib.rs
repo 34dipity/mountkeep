@@ -4,3 +4,6 @@
 mod status;
 
 pub use status::{Refusal, Status, macos};
+
+#[cfg(kani)]
+mod proofs;

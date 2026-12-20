@@ -2,6 +2,7 @@
 pub mod macos {
     pub const DONE: i32 = 0;
     pub const EPERM: i32 = 1;
+    pub const ENOENT: i32 = 2;
     pub const EACCES: i32 = 13;
     pub const EEXIST: i32 = 17;
 
@@ -9,7 +10,9 @@ pub mod macos {
     pub const ENEEDAUTH: i32 = 81;
     pub const ENETFSPWDNEEDSCHANGE: i32 = -5045;
     pub const ENETFSNOAUTHMECHSUPP: i32 = -5997;
+    pub const ENETFSNOSHARESAVAIL: i32 = -5998;
     pub const ENETFSACCOUNTRESTRICTED: i32 = -5999;
+    pub const NET_AUTH_ERROR_NO_SHARES_AVAILABLE: i32 = -6003;
     pub const NET_AUTH_ERROR_GUEST_NOT_SUPPORTED: i32 = -6004;
 }
 
@@ -46,6 +49,9 @@ impl Status {
             | macos::ENETFSNOAUTHMECHSUPP
             | macos::ENETFSACCOUNTRESTRICTED
             | macos::NET_AUTH_ERROR_GUEST_NOT_SUPPORTED => Err(Refusal::Credentials),
+            macos::ENOENT
+            | macos::ENETFSNOSHARESAVAIL
+            | macos::NET_AUTH_ERROR_NO_SHARES_AVAILABLE => Err(Refusal::MissingShare),
             _ => Err(Refusal::Unexplained(self)),
         }
     }

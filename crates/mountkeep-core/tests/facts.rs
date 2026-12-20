@@ -12,6 +12,13 @@ fn statuses_have_their_documented_meaning() {
             "{refused}"
         );
     }
+    for missing in [2, -5998, -6003] {
+        assert_eq!(
+            Status::new(missing).outcome(),
+            Err(Refusal::MissingShare),
+            "{missing}"
+        );
+    }
     for code in [60, 65, -1, -6602, i32::MIN, i32::MAX] {
         let status = Status::new(code);
         assert_eq!(status.get(), code);
