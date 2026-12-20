@@ -14,6 +14,14 @@ pub enum Located<M> {
 }
 
 /// Locates a share in a mount table listed from the oldest mount to the newest.
-pub fn locate<M>(_table: impl IntoIterator<Item = (Sighting, M)>) -> Located<M> {
-    Located::Absent
+///
+/// The newest mount at a point hides the older ones there.
+pub fn locate<M>(table: impl IntoIterator<Item = (Sighting, M)>) -> Located<M> {
+    let mut occupant = None;
+    for (sighting, mount) in table {
+        if sighting.in_place {
+            occupant = Some(mount);
+        }
+    }
+    occupant.map_or(Located::Absent, Located::Occupied)
 }

@@ -1,8 +1,30 @@
-use mountkeep_core::{Refusal, Status, locate};
+use mountkeep_core::{Located, Refusal, Sighting, Status, locate};
+
+const OCCUPANT: Sighting = Sighting {
+    in_place: true,
+    serves: false,
+};
+const UNRELATED: Sighting = Sighting {
+    in_place: false,
+    serves: false,
+};
+
+fn located(table: &[Sighting]) -> Located<usize> {
+    locate(table.iter().copied().zip(0..))
+}
+
+#[test]
+fn another_volume_in_the_place_occupies_it() {
+    assert_eq!(
+        located(&[OCCUPANT, UNRELATED, OCCUPANT]),
+        Located::Occupied(2)
+    );
+}
 
 #[test]
 fn unrelated_mounts_leave_the_share_absent() {
-    assert_eq!(format!("{:?}", locate::<u8>([])), "Absent");
+    assert_eq!(located(&[]), Located::Absent);
+    assert_eq!(located(&[UNRELATED, UNRELATED]), Located::Absent);
 }
 
 #[test]
