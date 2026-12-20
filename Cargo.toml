@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["crates/mountkeep-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/P4suta/mountkeep"
+authors = ["mountkeep contributors"]
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+non_ascii_idents = "deny"
+unexpected_cfgs = { level = "deny", check-cfg = ['cfg(kani)'] }
+unused = { level = "deny", priority = -1 }
+future_incompatible = { level = "deny", priority = -1 }
+missing_debug_implementations = "deny"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+elided_lifetimes_in_paths = "deny"
+unused_lifetimes = "deny"
+single_use_lifetimes = "deny"
+redundant_lifetimes = "deny"
+trivial_casts = "deny"
+trivial_numeric_casts = "deny"
+let_underscore_drop = "deny"
+meta_variable_misuse = "deny"
+unit_bindings = "deny"
+ambiguous_negative_literals = "deny"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

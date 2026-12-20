@@ -1,0 +1,15 @@
+[package]
+name = "mountkeep-core"
+description = "Pure mount decision of mountkeep: what a port observes in, one verdict per share out."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+keywords = ["smb", "mount", "network"]
+categories = ["no-std"]
+
+[lints]
+workspace = true
