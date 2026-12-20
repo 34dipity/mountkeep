@@ -15,7 +15,7 @@ const HORIZON: Duration = Duration::from_hours(48);
 /// How long a server waits for another thread, so a missing one fails instead of hanging.
 const PATIENCE: Duration = Duration::from_secs(10);
 
-/// A Mac in memory, where sleeping moves the clock.
+/// A Mac in memory, where sleeping moves the clock and launchd needs a while to unload an agent.
 #[derive(Debug, Default)]
 pub(crate) struct Fake {
     state: Mutex<State>,
@@ -37,6 +37,15 @@ struct State {
     reports: usize,
     lines: Vec<(Channel, String)>,
     output_closed: bool,
+    launchd: Launchd,
+}
+
+#[derive(Debug, Default)]
+struct Launchd {
+    loaded: bool,
+    checks_until_unloaded: Option<usize>,
+    unload_checks: usize,
+    calls: Vec<Vec<PathBuf>>,
 }
 
 impl Fake {
@@ -87,6 +96,20 @@ impl Fake {
     pub(crate) fn lines(&self) -> Vec<(Channel, String)> {
         self.state().lines.clone()
     }
+
+    pub(crate) fn load_agent(&self, unload_checks: usize) {
+        let launchd = &mut self.state().launchd;
+        launchd.loaded = true;
+        launchd.unload_checks = unload_checks;
+    }
+
+    pub(crate) fn agent_is_loaded(&self) -> bool {
+        self.state().launchd.loaded
+    }
+
+    pub(crate) fn launchctl_calls(&self) -> Vec<Vec<PathBuf>> {
+        self.state().launchd.calls.clone()
+    }
 }
 
 fn smb(source: &str, point: &str) -> Mount {
@@ -94,6 +117,40 @@ fn smb(source: &str, point: &str) -> Mount {
         kind: "smbfs".into(),
         source: source.into(),
         point: point.into(),
+    }
+}
+
+impl Launchd {
+    fn answer(&mut self, verb: &str) -> Reply {
+        match verb {
+            "print" => {
+                self.checks_until_unloaded = match self.checks_until_unloaded {
+                    Some(0) => {
+                        self.loaded = false;
+                        None
+                    },
+                    checks => checks.map(|left| left.saturating_sub(1)),
+                };
+                reply(self.loaded, "Could not find service")
+            },
+            "bootout" => {
+                self.checks_until_unloaded = Some(self.unload_checks);
+                reply(true, "")
+            },
+            "bootstrap" if self.loaded => reply(false, "Bootstrap failed"),
+            "bootstrap" => {
+                self.loaded = true;
+                reply(true, "")
+            },
+            _ => reply(false, "Unrecognized subcommand"),
+        }
+    }
+}
+
+fn reply(succeeded: bool, message: &str) -> Reply {
+    Reply {
+        succeeded,
+        message: message.to_owned(),
     }
 }
 
@@ -144,8 +201,13 @@ impl System for Fake {
         assert!(!endless, "the program sleeps without end");
     }
 
-    fn launchctl(&self, _arguments: &[&Path]) -> io::Result<Reply> {
-        Err(io::ErrorKind::Unsupported.into())
+    fn launchctl(&self, arguments: &[&Path]) -> io::Result<Reply> {
+        let launchd = &mut self.state().launchd;
+        launchd
+            .calls
+            .push(arguments.iter().map(|part| (*part).to_owned()).collect());
+        let verb = arguments.first().and_then(|verb| verb.to_str());
+        Ok(launchd.answer(verb.expect("a launchctl verb")))
     }
 
     fn program(&self) -> io::Result<PathBuf> {
@@ -170,6 +232,26 @@ fn sleeping_moves_the_clock() {
     system.sleep(Duration::from_secs(1));
     system.sleep(Duration::from_secs(2));
     assert_eq!(system.now(), Duration::from_secs(3));
+}
+
+#[test]
+fn launchd_drops_an_agent_a_while_after_its_bootout() {
+    let system = Fake::default();
+    system.load_agent(1);
+    for (verb, succeeds, loaded) in [
+        ("bootstrap", false, true),
+        ("bootout", true, true),
+        ("print", true, true),
+        ("print", false, false),
+        ("bootstrap", true, true),
+    ] {
+        let reply = system.launchctl(&[Path::new(verb)]).expect("a reply");
+        assert_eq!(
+            (reply.succeeded, system.agent_is_loaded()),
+            (succeeds, loaded)
+        );
+    }
+    assert_eq!(system.launchctl_calls().len(), 5);
 }
 
 #[test]
