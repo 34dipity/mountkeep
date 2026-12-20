@@ -142,6 +142,21 @@ fn failures_without_an_explanation_stop_at_the_limit() {
 }
 
 #[test]
+fn an_unreadable_mount_table_never_leads_to_a_mount() {
+    let mut port = Script {
+        tables: vec![Err(STATUS); usize::from(Attempts::LIMIT)].into(),
+        waits_allowed: usize::MAX,
+        ..Script::default()
+    };
+    assert_eq!(
+        ensure(&mut port),
+        Verdict::Failed(Failure::Unlocated(STATUS))
+    );
+    assert_eq!(port.mounted, 0);
+    assert_eq!(port.pauses, [1, 2, 4, 8]);
+}
+
+#[test]
 fn an_observation_reports_what_it_sees_and_never_mounts() {
     for (located, reach, verdict) in [
         (Ok(Located::Expected), Reach::Unreachable, Verdict::Mounted),

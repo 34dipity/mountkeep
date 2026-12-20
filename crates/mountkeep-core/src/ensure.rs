@@ -32,7 +32,7 @@ pub enum Verdict<M> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Pause(u16);
+pub struct Pause(pub(crate) u16);
 
 impl Pause {
     pub const FIRST: Self = Self(1);
@@ -49,7 +49,7 @@ impl Pause {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Attempts(u8);
+pub struct Attempts(pub(crate) u8);
 
 impl Attempts {
     pub const LIMIT: u8 = 5;
@@ -64,8 +64,8 @@ impl Attempts {
 /// How long to pause before the next attempt, and how many failures of the limited kind came before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Progress {
-    pause: Pause,
-    attempts: Attempts,
+    pub(crate) pause: Pause,
+    pub(crate) attempts: Attempts,
 }
 
 impl Progress {
@@ -79,11 +79,10 @@ impl Progress {
     pub fn after(self, failure: Failure) -> Option<Self> {
         let attempts = match failure {
             Failure::Unreachable => self.attempts,
-            Failure::NotMounted | Failure::Refused(Refusal::Unexplained(_)) => {
-                self.attempts.next()?
-            },
             Failure::Unlocated(_)
-            | Failure::Refused(Refusal::Credentials | Refusal::MissingShare) => return None,
+            | Failure::NotMounted
+            | Failure::Refused(Refusal::Unexplained(_)) => self.attempts.next()?,
+            Failure::Refused(Refusal::Credentials | Refusal::MissingShare) => return None,
         };
         Some(Self {
             pause: self.pause.next(),

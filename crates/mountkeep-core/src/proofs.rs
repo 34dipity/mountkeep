@@ -1,12 +1,30 @@
 use super::*;
 
 /// Five waits separate six attempts, one more than `Attempts::LIMIT` lets fail without an explanation.
+/// The harness on `Progress` covers longer runs by induction.
 const WAITS: u8 = 5;
 const ENTRIES: usize = 4;
 
 const DONE: [i32; 2] = [0, 17];
 const CREDENTIALS: [i32; 8] = [1, 13, 80, 81, -5045, -5997, -5999, -6004];
 const MISSING_SHARE: [i32; 3] = [2, -5998, -6003];
+
+impl kani::Arbitrary for Progress {
+    fn any() -> Self {
+        let progress = Self {
+            pause: Pause(kani::any()),
+            attempts: Attempts(kani::any()),
+        };
+        kani::assume(holds(progress));
+        progress
+    }
+}
+
+fn holds(progress: Progress) -> bool {
+    progress.pause >= Pause::FIRST
+        && progress.pause <= Pause::LONGEST
+        && progress.attempts.0 < Attempts::LIMIT
+}
 
 #[derive(Debug)]
 struct Anything {
@@ -101,6 +119,13 @@ fn a_run_mounts_only_an_absent_reachable_share_and_reports_the_table() {
 }
 
 #[kani::proof]
+#[kani::should_panic]
+#[kani::unwind(7)]
+fn a_run_can_end_without_a_mount() {
+    assert_eq!(ensure(&mut Anything::new()), Verdict::Mounted);
+}
+
+#[kani::proof]
 fn an_observation_never_mounts_and_never_waits() {
     let mut port = Anything::new();
     let verdict = observe(&mut port);
@@ -119,6 +144,46 @@ fn an_observation_never_mounts_and_never_waits() {
     kani::cover!(verdict == Verdict::Failed(Failure::NotMounted));
     kani::cover!(verdict == Verdict::Failed(Failure::Unreachable));
     kani::cover!(matches!(verdict, Verdict::Failed(Failure::Unlocated(_))));
+}
+
+#[kani::proof]
+fn the_first_progress_holds() {
+    assert!(holds(Progress::START));
+}
+
+/// Every step keeps the bounds, and every failure that could repeat a refused mount spends an attempt.
+/// No run of any length therefore calls the mount more than `Attempts::LIMIT` times without success.
+#[kani::proof]
+fn a_step_holds_and_spends_an_attempt_on_an_unexplained_failure() {
+    let progress: Progress = kani::any();
+    let failure: Failure = kani::any();
+    let next = progress.after(failure);
+    match failure {
+        Failure::Refused(Refusal::Credentials | Refusal::MissingShare) => assert!(next.is_none()),
+        Failure::Unreachable => {
+            assert!(next.is_some_and(|next| next.attempts == progress.attempts));
+        },
+        Failure::Unlocated(_) | Failure::NotMounted | Failure::Refused(Refusal::Unexplained(_)) => {
+            match next {
+                Some(next) => assert_eq!(next.attempts.0, progress.attempts.0 + 1),
+                None => assert_eq!(progress.attempts.0 + 1, Attempts::LIMIT),
+            }
+        },
+    }
+    if let Some(next) = next {
+        assert!(holds(next));
+        assert!(next.pause > progress.pause || next.pause == Pause::LONGEST);
+    }
+    kani::cover!(next.is_none() && matches!(failure, Failure::NotMounted));
+    kani::cover!(next.is_some_and(|next| next.pause == Pause::LONGEST));
+    kani::cover!(next.is_some_and(|next| next.pause < Pause::LONGEST));
+}
+
+#[kani::proof]
+#[kani::should_panic]
+fn a_step_can_end_the_run() {
+    let progress: Progress = kani::any();
+    assert!(progress.after(kani::any()).is_some());
 }
 
 #[kani::proof]
