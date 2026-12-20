@@ -164,10 +164,18 @@ mod tests {
                 "a password in the URL would be stored in plain text; save it in the Keychain instead",
                 &["smb://someone:secret@nas/home"],
             ),
-            ("a URL part isn't UTF-8", &["smb://nas/%FF"]),
+            (
+                "a URL part isn't UTF-8",
+                &["smb://nas/%FF", "smb://%FF@nas/home", "smb://%FF/home"],
+            ),
             (
                 "a URL part holds a control character",
-                &["smb://nas/home%0A", "smb://nas/%00"],
+                &[
+                    "smb://nas/home%0A",
+                    "smb://nas/%00",
+                    "smb://some%0Aone@nas/home",
+                    "smb://na%0As/home",
+                ],
             ),
         ] {
             for text in texts {
