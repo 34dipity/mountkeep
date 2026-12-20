@@ -10,6 +10,8 @@ use crate::table::Mount;
 
 const PORT: u16 = 445;
 const PROGRAM: &str = "/opt/a&b/mountkeep";
+/// Longer than any wait a test asks for, so an endless one fails instead of hanging.
+const HORIZON: Duration = Duration::from_hours(48);
 
 /// A Mac in memory, where sleeping moves the clock.
 #[derive(Debug, Default)]
@@ -26,6 +28,7 @@ struct State {
     status: i32,
     mount_calls: Vec<(String, Option<PathBuf>)>,
     silent: Vec<String>,
+    answers_at: Duration,
     lines: Vec<(Channel, String)>,
 }
 
@@ -58,6 +61,10 @@ impl Fake {
         self.state().silent.push(host.to_owned());
     }
 
+    pub(crate) fn answer_at(&self, moment: Duration) {
+        self.state().answers_at = moment;
+    }
+
     pub(crate) fn lines(&self) -> Vec<(Channel, String)> {
         self.state().lines.clone()
     }
@@ -78,7 +85,8 @@ impl System for Fake {
 
     fn answers(&self, host: &str, port: u16) -> bool {
         assert_eq!(port, PORT);
-        !self.state().silent.iter().any(|silent| silent == host)
+        let state = self.state();
+        state.now >= state.answers_at && !state.silent.iter().any(|silent| silent == host)
     }
 
     fn mount(&self, url: &str, directory: Option<&Path>) -> Status {
@@ -101,6 +109,9 @@ impl System for Fake {
         let mut state = self.state();
         state.now = state.now.saturating_add(duration);
         state.sleeps.push(duration);
+        let endless = state.now >= HORIZON;
+        drop(state);
+        assert!(!endless, "the program sleeps without end");
     }
 
     fn launchctl(&self, _arguments: &[&Path]) -> io::Result<Reply> {

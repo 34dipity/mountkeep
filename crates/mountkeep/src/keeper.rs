@@ -6,21 +6,27 @@ use crate::config::Share;
 use crate::system::{Channel, System};
 use crate::table::{self, Mount};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Wait {
+    Until(Duration),
+    Forever,
+}
+
 /// Connects the mount decision for one share to the system.
 #[derive(Debug)]
 pub(crate) struct Keeper<'run, S> {
     system: &'run S,
     share: &'run Share,
-    deadline: Duration,
+    wait: Wait,
     announced: bool,
 }
 
 impl<'run, S: System> Keeper<'run, S> {
-    pub(crate) const fn new(system: &'run S, share: &'run Share, deadline: Duration) -> Self {
+    pub(crate) const fn new(system: &'run S, share: &'run Share, wait: Wait) -> Self {
         Self {
             system,
             share,
-            deadline,
+            wait,
             announced: false,
         }
     }
@@ -82,8 +88,11 @@ impl<S: System> Port for Keeper<'_, S> {
     }
 
     fn wait(&mut self, pause: Pause) -> Patience {
-        let left = self.deadline.saturating_sub(self.system.now());
-        let pause = Duration::from_secs(pause.seconds().into()).min(left);
+        let pause = Duration::from_secs(pause.seconds().into());
+        let pause = match self.wait {
+            Wait::Forever => pause,
+            Wait::Until(deadline) => pause.min(deadline.saturating_sub(self.system.now())),
+        };
         if pause.is_zero() {
             return Patience::Spent;
         }

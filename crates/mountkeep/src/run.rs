@@ -1,3 +1,4 @@
+use std::num::ParseIntError;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -6,9 +7,11 @@ use clap::{Parser, Subcommand};
 use mountkeep_core::{Verdict, ensure, observe};
 
 use crate::config::{self, Share};
-use crate::keeper::Keeper;
+use crate::keeper::{Keeper, Wait};
 use crate::system::{System, channel_of};
 use crate::table::Mount;
+
+const FOREVER: &str = "forever";
 
 /// Mounts the network shares a Mac should have, at login and on demand.
 #[derive(Debug, Parser)]
@@ -32,10 +35,30 @@ enum Action {
     Mount {
         /// The shares to mount [default: all]
         names: Vec<String>,
-        /// Keep trying while a server is unreachable, for this many seconds
-        #[arg(long, value_name = "SECONDS", require_equals = true)]
-        wait: Option<u32>,
+        /// Keep trying while a server is unreachable, for this many seconds or without a limit
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            num_args = 0..=1,
+            require_equals = true,
+            default_missing_value = FOREVER,
+            value_parser = patience
+        )]
+        wait: Option<Limit>,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Limit {
+    Seconds(u32),
+    Forever,
+}
+
+fn patience(text: &str) -> Result<Limit, ParseIntError> {
+    if text == FOREVER {
+        return Ok(Limit::Forever);
+    }
+    text.parse().map(Limit::Seconds)
 }
 
 /// Whether the Mac is in the state that the command asks for.
@@ -54,25 +77,34 @@ pub fn run<S: System>(arguments: Arguments, home: &Path, system: &S) -> Result<O
     match arguments.action {
         Action::Status { names } => {
             let shares = config::select(config::load(&config)?, &names)?;
-            each(system, &shares, Duration::ZERO, observe)
+            each(system, &shares, Wait::Forever, observe)
         },
         Action::Mount { names, wait } => {
             let shares = config::select(config::load(&config)?, &names)?;
-            let wait = Duration::from_secs(wait.unwrap_or_default().into());
-            each(system, &shares, system.now().saturating_add(wait), ensure)
+            each(system, &shares, deadline(wait, system.now()), ensure)
         },
+    }
+}
+
+fn deadline(limit: Option<Limit>, now: Duration) -> Wait {
+    match limit {
+        Some(Limit::Forever) => Wait::Forever,
+        Some(Limit::Seconds(seconds)) => {
+            Wait::Until(now.saturating_add(Duration::from_secs(seconds.into())))
+        },
+        None => Wait::Until(now),
     }
 }
 
 fn each<'run, S: System>(
     system: &'run S,
     shares: &'run [Share],
-    deadline: Duration,
+    wait: Wait,
     judge: fn(&mut Keeper<'run, S>) -> Verdict<Mount>,
 ) -> Result<Outcome> {
     let mut outcome = Outcome::Fulfilled;
     for share in shares {
-        let mut keeper = Keeper::new(system, share, deadline);
+        let mut keeper = Keeper::new(system, share, wait);
         let verdict = judge(&mut keeper);
         system.print(channel_of(&verdict), &keeper.describe(&verdict))?;
         if verdict != Verdict::Mounted {
@@ -234,6 +266,16 @@ mod tests {
                 err("photos: nas:445 is unreachable"),
             ]
         );
+    }
+
+    #[test]
+    fn a_wait_without_a_limit_outlasts_a_late_server() {
+        let desk = Desk::configured();
+        desk.system.answer_at(Duration::from_hours(24));
+        desk.system
+            .place_next_mount("//me@nas/photos", "/Volumes/photos");
+        assert_eq!(desk.run("mount --wait photos"), "Fulfilled");
+        assert!(desk.system.now() >= Duration::from_hours(24));
     }
 
     #[test]
