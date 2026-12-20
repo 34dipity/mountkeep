@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod address;
+mod agent;
 mod config;
 mod keeper;
 mod run;

@@ -7,9 +7,10 @@ use anyhow::{Result, anyhow};
 use clap::{Parser, Subcommand};
 use mountkeep_core::{Verdict, ensure, observe};
 
+use crate::agent::{Agent, State};
 use crate::config::{self, Share};
 use crate::keeper::{Keeper, Wait};
-use crate::system::{System, channel_of};
+use crate::system::{Channel, System, channel_of};
 use crate::table::Mount;
 
 const FOREVER: &str = "forever";
@@ -47,6 +48,15 @@ enum Action {
         )]
         wait: Option<Limit>,
     },
+    /// Manage the LaunchAgent that mounts every share at login
+    #[command(subcommand)]
+    Agent(AgentAction),
+}
+
+#[derive(Debug, Clone, Copy, Subcommand)]
+enum AgentAction {
+    /// Report whether launchd knows the agent
+    Status,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,7 +112,22 @@ pub fn run<S: System>(arguments: Arguments, home: &Path, system: &S) -> Result<O
             })?;
             Ok(every_share_is_mounted(&verdicts))
         },
+        Action::Agent(action) => manage(action, &Agent::of_user(system, home)?, system),
     }
+}
+
+fn manage<S: System>(action: AgentAction, agent: &Agent<'_, S>, system: &S) -> Result<Outcome> {
+    let (line, outcome) = match action {
+        AgentAction::Status => match agent.state()? {
+            State::Loaded => (
+                format!("loaded from {}", agent.property_list().display()),
+                Outcome::Fulfilled,
+            ),
+            State::Unloaded => ("not loaded".to_owned(), Outcome::Unfulfilled),
+        },
+    };
+    system.print(Channel::Output, &line)?;
+    Ok(outcome)
 }
 
 fn deadline(limit: Option<Limit>, now: Duration) -> Wait {
@@ -149,6 +174,7 @@ fn each<T: Send>(shares: &[Share], handle: impl Fn(&Share) -> Result<T> + Sync) 
 #[cfg(test)]
 mod tests {
     use std::iter::once;
+    use std::os::unix::fs::MetadataExt;
 
     use tempfile::TempDir;
 
@@ -375,6 +401,35 @@ mod tests {
         );
         assert_eq!(desk.run("status music typo"), "no share is named `typo`");
         assert_eq!(desk.system.lines().len(), 2);
+    }
+
+    #[test]
+    fn an_agent_status_tells_whether_launchd_knows_the_agent() {
+        let desk = Desk::configured();
+        assert_eq!(desk.run("agent status"), "Unfulfilled");
+        desk.system.load_agent(0);
+        assert_eq!(desk.run("agent status"), "Fulfilled");
+        let list = desk
+            .home
+            .path()
+            .join("Library/LaunchAgents/dev.mountkeep.login.plist");
+        assert_eq!(
+            desk.system.lines(),
+            [
+                out("not loaded"),
+                out(&format!("loaded from {}", list.display())),
+            ]
+        );
+        let home = std::fs::metadata(desk.home.path()).expect("a home");
+        let user = home.uid();
+        let service = PathBuf::from(format!("gui/{user}/dev.mountkeep.login"));
+        assert_eq!(
+            desk.system.launchctl_calls(),
+            [
+                vec!["print".into(), service.clone()],
+                vec!["print".into(), service]
+            ]
+        );
     }
 
     #[test]
