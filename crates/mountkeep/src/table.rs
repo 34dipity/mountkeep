@@ -1,6 +1,10 @@
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use mountkeep_core::{Located, Sighting, locate};
+
+use crate::address::Address;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mount {
@@ -9,19 +13,78 @@ pub struct Mount {
     pub point: PathBuf,
 }
 
-/// Reads the NUL-terminated fields of a kernel entry.
-pub fn from_fields(
-    kind: impl IntoIterator<Item = u8>,
-    source: impl IntoIterator<Item = u8>,
-    point: impl IntoIterator<Item = u8>,
-) -> Mount {
-    Mount {
-        kind: text(kind),
-        source: text(source),
-        point: text(point).into(),
+impl Mount {
+    /// Reads the NUL-terminated fields of a kernel entry.
+    pub fn from_fields(
+        kind: impl IntoIterator<Item = u8>,
+        source: impl IntoIterator<Item = u8>,
+        point: impl IntoIterator<Item = u8>,
+    ) -> Self {
+        Self {
+            kind: text(kind),
+            source: text(source),
+            point: text(point).into(),
+        }
+    }
+
+    fn serves(&self, address: &Address) -> bool {
+        match self.source.to_str().map(Address::from_mount_source) {
+            Some(Ok(mounted)) => address.is_served_by(&mounted),
+            Some(Err(_)) | None => false,
+        }
     }
 }
 
 fn text(field: impl IntoIterator<Item = u8>) -> OsString {
     OsString::from_vec(field.into_iter().take_while(|byte| *byte != 0).collect())
+}
+
+/// Finds the share in a mount table listed from the oldest mount to the newest.
+#[must_use]
+pub fn find(address: &Address, expected: &Path, mounts: Vec<Mount>) -> Located<Mount> {
+    locate(mounts.into_iter().map(|mount| {
+        let sighting = Sighting {
+            in_place: mount.point == expected,
+            serves: mount.serves(address),
+        };
+        (sighting, mount)
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use mountkeep_core::Located;
+
+    use super::*;
+    use crate::address::Address;
+
+    fn mount(kind: &str, source: &str, point: &str) -> Mount {
+        Mount {
+            kind: kind.into(),
+            source: source.into(),
+            point: point.into(),
+        }
+    }
+
+    fn found(mounts: &[Mount]) -> Located<Mount> {
+        let address = Address::from_url("smb://nas/home").expect("a valid address");
+        find(&address, Path::new("/Volumes/home"), mounts.to_vec())
+    }
+
+    #[test]
+    fn kernel_fields_end_at_the_first_nul_or_at_their_end() {
+        let read = Mount::from_fields(*b"smbfs\0junk", *b"//nas/home", *b"\0/hidden");
+        assert_eq!(read, mount("smbfs", "//nas/home", ""));
+    }
+
+    #[test]
+    fn the_share_at_its_mount_point_is_expected() {
+        let mounts = [
+            mount("smbfs", "//someone@nas/home", "/private/tmp/second"),
+            mount("smbfs", "//someone@nas/home", "/Volumes/home"),
+        ];
+        assert_eq!(found(&mounts), Located::Expected);
+    }
 }
