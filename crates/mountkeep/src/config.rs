@@ -31,12 +31,14 @@ pub enum ConfigError {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Document {
     #[serde(default)]
     share: Vec<Entry>,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Entry {
     name: String,
     url: String,
@@ -179,6 +181,18 @@ mod tests {
     fn a_file_without_shares_is_refused() {
         for text in ["", "share = []"] {
             assert_eq!(outcome(text), "config.toml lists no [[share]]");
+        }
+    }
+
+    #[test]
+    fn a_malformed_file_and_unknown_keys_are_refused() {
+        for text in [
+            "[[share",
+            "[[share]]\nname = \"a\"",
+            "shares = []",
+            "[[share]]\nname = \"a\"\nurl = \"smb://nas/x\"\npasword = \"b\"",
+        ] {
+            assert_eq!(outcome(text), "can't understand config.toml", "{text}");
         }
     }
 
