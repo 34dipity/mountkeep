@@ -1,0 +1,54 @@
+use mountkeep_core::{Located, Patience, Pause, Port, Reach, Refusal, Status, Verdict};
+
+use crate::config::Share;
+use crate::system::System;
+use crate::table::{self, Mount};
+
+/// Connects the mount decision for one share to the system.
+#[derive(Debug)]
+pub(crate) struct Keeper<'run, S> {
+    system: &'run S,
+    share: &'run Share,
+}
+
+impl<'run, S: System> Keeper<'run, S> {
+    pub(crate) const fn new(system: &'run S, share: &'run Share) -> Self {
+        Self { system, share }
+    }
+
+    pub(crate) fn describe(&self, verdict: &Verdict<Mount>) -> String {
+        let expected = self.share.mount_point.path().display();
+        let reason = match verdict {
+            Verdict::Mounted => format!("mounted at {expected}"),
+            Verdict::Elsewhere(_) | Verdict::Occupied(_) | Verdict::Failed(_) => {
+                "not mounted".to_owned()
+            },
+        };
+        format!("{}: {reason}", self.share.name)
+    }
+}
+
+impl<S: System> Port for Keeper<'_, S> {
+    type Mount = Mount;
+
+    fn locate(&mut self) -> Result<Located<Mount>, Status> {
+        let mounts = self
+            .system
+            .mounts()
+            .map_err(|error| Status::new(error.raw_os_error().unwrap_or_default()))?;
+        let expected = self.share.mount_point.path();
+        Ok(table::find(&self.share.address, expected, mounts))
+    }
+
+    fn reach(&mut self) -> Reach {
+        Reach::Reachable
+    }
+
+    fn mount(&mut self) -> Result<(), Refusal> {
+        Ok(())
+    }
+
+    fn wait(&mut self, _pause: Pause) -> Patience {
+        Patience::Spent
+    }
+}

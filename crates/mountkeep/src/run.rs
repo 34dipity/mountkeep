@@ -2,9 +2,11 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+use mountkeep_core::{Verdict, observe};
 
 use crate::config;
-use crate::system::System;
+use crate::keeper::Keeper;
+use crate::system::{System, channel_of};
 
 /// Mounts the network shares a Mac should have, at login and on demand.
 #[derive(Debug, Parser)]
@@ -31,15 +33,23 @@ pub enum Outcome {
 }
 
 /// Carries out one command for the user whose home directory is `home`.
-pub fn run<S: System>(arguments: Arguments, home: &Path, _system: &S) -> Result<Outcome> {
+pub fn run<S: System>(arguments: Arguments, home: &Path, system: &S) -> Result<Outcome> {
     let config = match arguments.config {
         Some(path) => path,
         None => home.join(".config").join("mountkeep").join("config.toml"),
     };
     match arguments.action {
         Action::Status => {
-            let _shares = config::load(&config)?;
-            Ok(Outcome::Unfulfilled)
+            let mut outcome = Outcome::Fulfilled;
+            for share in config::load(&config)? {
+                let mut keeper = Keeper::new(system, &share);
+                let verdict = observe(&mut keeper);
+                system.print(channel_of(&verdict), &keeper.describe(&verdict))?;
+                if verdict != Verdict::Mounted {
+                    outcome = Outcome::Unfulfilled;
+                }
+            }
+            Ok(outcome)
         },
     }
 }
@@ -51,7 +61,22 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::system::Channel;
     use crate::tests::fake::Fake;
+
+    const THREE: &str = r#"
+        [[share]]
+        name = "photos"
+        url = "smb://nas/photos"
+
+        [[share]]
+        name = "work"
+        url = "smb://office/files"
+
+        [[share]]
+        name = "music"
+        url = "smb://nas/music"
+    "#;
 
     struct Desk {
         system: Fake,
@@ -66,6 +91,14 @@ mod tests {
             }
         }
 
+        fn configured() -> Self {
+            let desk = Self::new();
+            let directory = desk.home.path().join(".config/mountkeep");
+            std::fs::create_dir_all(&directory).expect("a configuration directory");
+            std::fs::write(directory.join("config.toml"), THREE).expect("a configuration");
+            desk
+        }
+
         fn run(&self, line: &str) -> String {
             let words = once("mountkeep").chain(line.split_whitespace());
             Arguments::try_parse_from(words)
@@ -76,6 +109,28 @@ mod tests {
                     |outcome| format!("{outcome:?}"),
                 )
         }
+    }
+
+    fn out(line: &str) -> (Channel, String) {
+        (Channel::Output, line.to_owned())
+    }
+
+    #[test]
+    fn a_status_of_mounted_shares_is_fulfilled() {
+        let desk = Desk::configured();
+        desk.system.list_mount("//me@nas/music", "/Volumes/music");
+        desk.system.list_mount("//me@nas/photos", "/Volumes/photos");
+        desk.system
+            .list_mount("//me@office/files", "/Volumes/files");
+        assert_eq!(desk.run("status"), "Fulfilled");
+        assert_eq!(
+            desk.system.lines(),
+            [
+                out("photos: mounted at /Volumes/photos"),
+                out("work: mounted at /Volumes/files"),
+                out("music: mounted at /Volumes/music"),
+            ]
+        );
     }
 
     #[test]
