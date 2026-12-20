@@ -1,7 +1,16 @@
 /// The statuses that `NetFSMountURLSync` returns: `errno` values of macOS when positive, and `NetFS.h` codes when negative.
 pub mod macos {
     pub const DONE: i32 = 0;
+    pub const EPERM: i32 = 1;
+    pub const EACCES: i32 = 13;
     pub const EEXIST: i32 = 17;
+
+    pub const EAUTH: i32 = 80;
+    pub const ENEEDAUTH: i32 = 81;
+    pub const ENETFSPWDNEEDSCHANGE: i32 = -5045;
+    pub const ENETFSNOAUTHMECHSUPP: i32 = -5997;
+    pub const ENETFSACCOUNTRESTRICTED: i32 = -5999;
+    pub const NET_AUTH_ERROR_GUEST_NOT_SUPPORTED: i32 = -6004;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +38,14 @@ impl Status {
     pub const fn outcome(self) -> Result<(), Refusal> {
         match self.0 {
             macos::DONE | macos::EEXIST => Ok(()),
+            macos::EPERM
+            | macos::EACCES
+            | macos::EAUTH
+            | macos::ENEEDAUTH
+            | macos::ENETFSPWDNEEDSCHANGE
+            | macos::ENETFSNOAUTHMECHSUPP
+            | macos::ENETFSACCOUNTRESTRICTED
+            | macos::NET_AUTH_ERROR_GUEST_NOT_SUPPORTED => Err(Refusal::Credentials),
             _ => Err(Refusal::Unexplained(self)),
         }
     }

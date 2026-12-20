@@ -5,6 +5,13 @@ fn statuses_have_their_documented_meaning() {
     for done in [0, 17] {
         assert_eq!(Status::new(done).outcome(), Ok(()), "{done}");
     }
+    for refused in [1, 13, 80, 81, -5045, -5997, -5999, -6004] {
+        assert_eq!(
+            Status::new(refused).outcome(),
+            Err(Refusal::Credentials),
+            "{refused}"
+        );
+    }
     for code in [60, 65, -1, -6602, i32::MIN, i32::MAX] {
         let status = Status::new(code);
         assert_eq!(status.get(), code);
