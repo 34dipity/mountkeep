@@ -87,11 +87,11 @@ impl<'run, S: System> Agent<'run, S> {
         self.launchctl(&["bootout".as_ref(), &self.service])?;
         for _ in 0..UNLOAD_CHECKS {
             if self.state()? == State::Unloaded {
-                break;
+                return Ok(());
             }
             self.system.sleep(UNLOAD_CHECK_PAUSE);
         }
-        Ok(())
+        bail!("launchd still runs {LABEL}")
     }
 
     fn launchctl(&self, arguments: &[&Path]) -> Result<Reply> {
@@ -155,7 +155,6 @@ fn escaped(path: &Path) -> Result<String> {
 mod tests {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
-    use std::time::Duration;
 
     use tempfile::TempDir;
 
@@ -258,6 +257,21 @@ mod tests {
         assert_eq!(install(&agent(&system, &home)), Ok(()));
         assert_eq!(system.sleeps(), [Duration::from_millis(100); 3]);
         assert!(system.agent_is_loaded());
+    }
+
+    #[test]
+    fn an_agent_that_stays_loaded_keeps_its_property_list() {
+        let (system, home) = (Fake::default(), home());
+        let agent = agent(&system, &home);
+        fs::create_dir_all(home.path().join("Library/LaunchAgents")).expect("a directory");
+        fs::write(agent.property_list(), "older").expect("an older property list");
+        system.load_agent(usize::MAX);
+        assert_eq!(
+            install(&agent),
+            Err("launchd still runs dev.mountkeep.login".to_owned())
+        );
+        let document = fs::read_to_string(agent.property_list()).expect("a property list");
+        assert_eq!(document, "older");
     }
 
     #[test]
