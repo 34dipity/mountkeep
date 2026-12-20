@@ -1,0 +1,8 @@
+[[share]]
+name = "photos"
+url = "smb://nas/photos"
+
+[[share]]
+name = "work"
+url = "smb://someone@office:4450/files"
+mount_point = "/Users/someone/work"

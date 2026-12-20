@@ -1,0 +1,7 @@
+[[share]]
+name = "a"
+url = "smb://one/home"
+[[share]]
+name = "b"
+url = "smb://two/x"
+mount_point = "/Volumes//home/"
