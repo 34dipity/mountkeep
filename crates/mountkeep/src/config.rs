@@ -1,4 +1,6 @@
 use std::collections::BTreeSet;
+use std::fs::read_to_string;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -9,6 +11,8 @@ const VOLUMES: &str = "/Volumes";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
+    #[error("can't read {path}")]
+    Unreadable { path: PathBuf, source: io::Error },
     #[error("can't understand {path}")]
     Malformed {
         path: PathBuf,
@@ -105,6 +109,14 @@ fn chosen(text: &str) -> Option<PathBuf> {
     usable.then(|| path.to_owned())
 }
 
+pub fn load(path: &Path) -> Result<Vec<Share>, ConfigError> {
+    let text = read_to_string(path).map_err(|source| ConfigError::Unreadable {
+        path: path.to_owned(),
+        source,
+    })?;
+    interpret(path, &text)
+}
+
 /// Reads the shares that the text of the file at `path` lists.
 pub fn interpret(path: &Path, text: &str) -> Result<Vec<Share>, ConfigError> {
     let document: Document = toml::from_str(text).map_err(|source| ConfigError::Malformed {
@@ -175,6 +187,19 @@ mod tests {
                 Path::new("/Users/someone/work"),
             ]
         );
+    }
+
+    #[test]
+    fn a_file_is_read_from_its_path() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let path = directory.path().join("config.toml");
+        let problem = load(&path).expect_err("a missing file");
+        assert_eq!(
+            problem.to_string(),
+            format!("can't read {}", path.display())
+        );
+        std::fs::write(&path, TWO).expect("a written file");
+        assert_eq!(load(&path).expect("valid shares").len(), 2);
     }
 
     #[test]
