@@ -1,10 +1,13 @@
 use std::io;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use mountkeep::{Channel, Mount, Reply, System};
 use mountkeep_core::Status;
+
+const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// The Mac that runs the program.
 #[derive(Debug)]
@@ -25,8 +28,12 @@ impl System for Mac {
         Err(io::ErrorKind::Unsupported.into())
     }
 
-    fn answers(&self, _host: &str, _port: u16) -> bool {
-        false
+    fn answers(&self, host: &str, port: u16) -> bool {
+        match (host, port).to_socket_addrs() {
+            Ok(mut candidates) => candidates
+                .any(|candidate| TcpStream::connect_timeout(&candidate, PROBE_TIMEOUT).is_ok()),
+            Err(_) => false,
+        }
     }
 
     fn mount(&self, _url: &str, _directory: Option<&Path>) -> Status {
@@ -56,7 +63,21 @@ impl System for Mac {
 
 #[cfg(test)]
 mod tests {
+    use std::net::{TcpListener, TcpStream};
+
     use super::*;
+
+    #[test]
+    fn a_listening_port_answers_and_the_port_of_a_client_does_not() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a free port");
+        let listening = listener.local_addr().expect("a bound address");
+        let client = TcpStream::connect(listening).expect("a connection");
+        let never_listening = client.local_addr().expect("a bound address");
+        let mac = Mac::new();
+        assert!(mac.answers("127.0.0.1", listening.port()));
+        assert!(!mac.answers("127.0.0.1", never_listening.port()));
+        assert!(!mac.answers("no-such-host.invalid", listening.port()));
+    }
 
     #[test]
     fn the_agent_starts_the_running_program() {
