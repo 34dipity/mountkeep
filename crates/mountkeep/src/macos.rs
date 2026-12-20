@@ -119,6 +119,11 @@ mod tests {
     }
 
     #[test]
+    fn a_malformed_url_is_an_invalid_argument() {
+        assert_eq!(Mac::new().mount("smb://[", None).get(), libc::EINVAL);
+    }
+
+    #[test]
     fn a_refused_connection_keeps_its_status() {
         let status = Mac::new().mount("smb://127.0.0.1:1/absent", None);
         assert_eq!(status.get(), libc::ECONNREFUSED);

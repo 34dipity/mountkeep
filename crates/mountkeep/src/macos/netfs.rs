@@ -30,7 +30,7 @@ unsafe extern "C-unwind" {
 /// Mounts the URL at a place that macOS chooses below `/Volumes`.
 pub(super) fn mount(url: &str) -> Status {
     let Some(url) = CFURL::from_string(None, &CFString::from_str(url), None) else {
-        return Status::new(libc::ENOTSUP);
+        return Status::new(libc::EINVAL);
     };
     let mut mountpoints = ptr::null_mut();
     // SAFETY: NetFS.h declares this signature, every reference outlives the synchronous call, and `mountpoints` is a writable out pointer.
