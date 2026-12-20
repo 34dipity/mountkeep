@@ -1,5 +1,6 @@
 use std::str::Utf8Error;
 
+use percent_encoding::percent_decode_str;
 use url::Url;
 
 const SCHEME: &str = "smb";
@@ -26,6 +27,7 @@ pub enum AddressError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Address {
     url: String,
+    share: String,
 }
 
 impl Address {
@@ -37,8 +39,22 @@ impl Address {
         if url.host().is_none() {
             return Err(AddressError::Server);
         }
-        Ok(Self { url: url.into() })
+        if url.query().is_some() || url.fragment().is_some() {
+            return Err(AddressError::Share);
+        }
+        let share = decoded(url.path().trim_matches('/'))?;
+        if share.contains('/') || matches!(share.as_str(), "" | "." | "..") {
+            return Err(AddressError::Share);
+        }
+        Ok(Self {
+            share,
+            url: url.into(),
+        })
     }
+}
+
+fn decoded(text: &str) -> Result<String, AddressError> {
+    Ok(percent_decode_str(text).decode_utf8()?.into_owned())
 }
 
 #[cfg(test)]
@@ -47,11 +63,34 @@ mod tests {
 
     #[test]
     fn unusable_urls_name_their_problem() {
-        let refused = |text| Address::from_url(text).expect_err("a refused address");
-        assert!(matches!(refused("nas/home"), AddressError::Malformed(_)));
-        assert!(matches!(refused("afp://nas/home"), AddressError::Scheme(_)));
-        for text in ["smb:///home", "smb:/home", "smb:home"] {
-            assert!(matches!(refused(text), AddressError::Server), "{text}");
+        for (problem, texts) in [
+            ("not a URL", &["nas/home"][..]),
+            (
+                "the scheme `afp` is unsupported; use smb",
+                &["afp://nas/home"],
+            ),
+            (
+                "the URL names no server",
+                &["smb:///home", "smb:/home", "smb:home"],
+            ),
+            (
+                "the URL must name exactly one share, as in smb://server/share",
+                &[
+                    "smb://nas",
+                    "smb://nas/",
+                    "smb://nas/home/photos",
+                    "smb://nas/home%2Fphotos",
+                    "smb://nas/%2E",
+                    "smb://nas/%2E%2E",
+                    "smb://nas/home?a",
+                    "smb://nas/home#a",
+                ],
+            ),
+        ] {
+            for text in texts {
+                let read = Address::from_url(text).map_err(|refusal| refusal.to_string());
+                assert_eq!(read, Err(problem.to_owned()), "{text}");
+            }
         }
     }
 }
