@@ -24,6 +24,17 @@ run = "cargo clippy --workspace --all-targets -- -D warnings"
 description = "Run every test that needs no server"
 run = "cargo test --workspace"
 
+[tasks."test:keychain"]
+description = "Mount the share in MOUNTKEEP_TEST_URL read-only in a separate session, then unmount it"
+run = "cargo test --package mountkeep --bin mountkeep -- --ignored"
+
+[tasks."test:samba"]
+description = "Run the program against a Samba server in a container"
+run = [
+  "docker build --quiet --tag mountkeep-samba verification/samba",
+  "cargo test --package mountkeep --test samba -- --ignored",
+]
+
 [tasks.pure]
 description = "Prove the decision core cannot do I/O by building it for bare metal"
 run = "cargo build --package mountkeep-core --target thumbv7em-none-eabi"
