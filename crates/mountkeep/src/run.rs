@@ -1,5 +1,5 @@
 use std::num::ParseIntError;
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, absolute};
 use std::thread;
 use std::time::Duration;
 
@@ -86,7 +86,9 @@ pub enum Outcome {
 /// Carries out one command for the user whose home directory is `home`.
 pub fn run<S: System>(arguments: Arguments, home: &Path, system: &S) -> Result<Outcome> {
     let config = match arguments.config {
-        Some(path) => path,
+        Some(path) => {
+            absolute(&path).with_context(|| format!("can't resolve {}", path.display()))?
+        },
         None => home.join(".config").join("mountkeep").join("config.toml"),
     };
     match arguments.action {
@@ -497,6 +499,15 @@ mod tests {
             "can't read /nonexistent/config.toml"
         );
         assert!(!desk.system.agent_is_loaded());
+    }
+
+    #[test]
+    fn a_relative_configuration_path_becomes_absolute() {
+        let directory = std::env::current_dir().expect("a current directory");
+        assert_eq!(
+            Desk::new().run("agent install --config missing.toml"),
+            format!("can't read {}/missing.toml", directory.display())
+        );
     }
 
     #[test]
