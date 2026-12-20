@@ -2,6 +2,8 @@ use std::str::Utf8Error;
 
 use url::Url;
 
+const SCHEME: &str = "smb";
+
 #[derive(Debug, thiserror::Error)]
 pub enum AddressError {
     #[error("not a URL")]
@@ -26,7 +28,30 @@ pub struct Address {
     url: String,
 }
 
-pub fn from_url(text: &str) -> Result<Address, AddressError> {
-    let url = Url::parse(text)?;
-    Ok(Address { url: url.into() })
+impl Address {
+    pub fn from_url(text: &str) -> Result<Self, AddressError> {
+        let url = Url::parse(text)?;
+        if url.scheme() != SCHEME {
+            return Err(AddressError::Scheme(url.scheme().to_owned()));
+        }
+        if url.host().is_none() {
+            return Err(AddressError::Server);
+        }
+        Ok(Self { url: url.into() })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unusable_urls_name_their_problem() {
+        let refused = |text| Address::from_url(text).expect_err("a refused address");
+        assert!(matches!(refused("nas/home"), AddressError::Malformed(_)));
+        assert!(matches!(refused("afp://nas/home"), AddressError::Scheme(_)));
+        for text in ["smb:///home", "smb:/home", "smb:home"] {
+            assert!(matches!(refused(text), AddressError::Server), "{text}");
+        }
+    }
 }
