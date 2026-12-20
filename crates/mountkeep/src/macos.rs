@@ -1,12 +1,14 @@
 use std::io;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use mountkeep::{Channel, Mount, Reply, System};
 use mountkeep_core::Status;
 
+const LAUNCHCTL: &str = "/bin/launchctl";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// The Mac that runs the program.
@@ -48,8 +50,15 @@ impl System for Mac {
         thread::sleep(duration);
     }
 
-    fn launchctl(&self, _arguments: &[&Path]) -> io::Result<Reply> {
-        Err(io::ErrorKind::Unsupported.into())
+    fn launchctl(&self, arguments: &[&Path]) -> io::Result<Reply> {
+        let output = Command::new(LAUNCHCTL)
+            .args(arguments)
+            .stdin(Stdio::null())
+            .output()?;
+        Ok(Reply {
+            succeeded: output.status.success(),
+            message: String::from_utf8_lossy(&output.stderr).into_owned(),
+        })
     }
 
     fn program(&self) -> io::Result<PathBuf> {
@@ -77,6 +86,13 @@ mod tests {
         assert!(mac.answers("127.0.0.1", listening.port()));
         assert!(!mac.answers("127.0.0.1", never_listening.port()));
         assert!(!mac.answers("no-such-host.invalid", listening.port()));
+    }
+
+    #[test]
+    fn launchctl_reports_an_unknown_service() {
+        let service = "gui/0/dev.mountkeep.absent";
+        let reply = Mac::new().launchctl(&["print".as_ref(), service.as_ref()]);
+        assert!(reply.is_ok_and(|reply| !reply.succeeded && !reply.message.is_empty()));
     }
 
     #[test]
