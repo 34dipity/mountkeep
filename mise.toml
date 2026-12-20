@@ -39,6 +39,19 @@ run = [
 description = "Prove the decision core cannot do I/O by building it for bare metal"
 run = "cargo build --package mountkeep-core --target thumbv7em-none-eabi"
 
+[tasks."tools:build"]
+description = "Build the image that holds Kani, cargo-mutants, and cargo-fuzz"
+run = "docker build --tag mountkeep-tools verification/tools"
+
+[tasks.tools]
+description = "Run one command in the tool image under the machine's resource limits"
+hide = true
+run = "dotfiles bounded run --image \"$(docker image inspect mountkeep-tools | jaq --raw-output '.[0].RepoDigests[0]')\" --project . --"
+
+[tasks.kani]
+description = "Prove the decision core's properties"
+run = "mise run tools -- cargo kani --package mountkeep-core"
+
 [tasks.deny]
 description = "Check dependency licenses, advisories, and sources"
 run = "cargo deny check"
