@@ -73,9 +73,7 @@ fn attempt<P: Port>(port: &mut P) -> Result<Verdict<P::Mount>, Failure> {
     if let Some(verdict) = survey(port)? {
         return Ok(verdict);
     }
-    if port.mount().is_err() {
-        return Err(Failure::NotMounted);
-    }
+    port.mount().map_err(Failure::Refused)?;
     located(port)?.ok_or(Failure::NotMounted)
 }
 

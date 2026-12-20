@@ -76,6 +76,23 @@ fn an_absent_share_is_mounted_and_judged_by_the_table_again() {
 }
 
 #[test]
+fn refused_credentials_and_missing_shares_are_never_repeated() {
+    for refusal in [Refusal::Credentials, Refusal::MissingShare] {
+        let mut port = Script {
+            mounts: [Err(refusal)].into(),
+            waits_allowed: usize::MAX,
+            ..Script::default()
+        };
+        assert_eq!(
+            ensure(&mut port),
+            Verdict::Failed(Failure::Refused(refusal))
+        );
+        assert_eq!(port.mounted, 1);
+        assert_eq!(port.pauses, [0_u16; 0]);
+    }
+}
+
+#[test]
 fn an_observation_reports_what_it_sees_and_never_mounts() {
     for (located, reach, verdict) in [
         (Ok(Located::Expected), Reach::Unreachable, Verdict::Mounted),
