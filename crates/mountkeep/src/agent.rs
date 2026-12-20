@@ -309,6 +309,17 @@ mod tests {
     }
 
     #[test]
+    fn a_property_list_that_stays_in_place_is_an_error() {
+        let (system, home) = (Fake::default(), home());
+        let agent = agent(&system, &home);
+        fs::create_dir_all(agent.property_list()).expect("a directory in its place");
+        assert_eq!(
+            uninstall(&agent),
+            Err(format!("can't remove {}", agent.property_list().display()))
+        );
+    }
+
+    #[test]
     fn a_refused_start_keeps_the_reason_of_launchd() {
         let (system, home) = (Fake::default(), home());
         system.refuse_bootstrap();
