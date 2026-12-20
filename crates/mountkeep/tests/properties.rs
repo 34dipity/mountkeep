@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use mountkeep::{Address, Mount, find};
+use mountkeep::{Address, ConfigError, Mount, find, interpret};
 use mountkeep_core::Located;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use proptest::prelude::*;
@@ -72,5 +72,35 @@ fn a_mounted_share_is_found_among_other_mounts() {
         mounts.insert(position.index(mounts.len().saturating_add(1)), mounted.clone());
         let expected = if in_place { Located::Expected } else { Located::Elsewhere(mounted) };
         prop_assert_eq!(find(&wanted, place, mounts), expected);
+    });
+}
+
+#[test]
+fn a_list_of_shares_is_read_exactly_when_its_names_and_places_differ() {
+    proptest!(|(
+        entries in proptest::collection::vec(("[ab]{1,2}", "[xy]{1,2}"), 0..5),
+    )| {
+        let text = entries.iter().fold(String::new(), |text, (name, share)| {
+            format!("{text}[[share]]\nname = \"{name}\"\nurl = \"smb://nas/{share}\"\n")
+        });
+        let repeated = |key: fn(&(String, String)) -> &String| {
+            let mut keys: Vec<_> = entries.iter().map(key).collect();
+            keys.sort();
+            keys.windows(2).any(|pair| pair[0] == pair[1])
+        };
+        match interpret(Path::new("config.toml"), &text) {
+            Ok(shares) => {
+                prop_assert!(!repeated(|(name, _)| name) && !repeated(|(_, share)| share));
+                let read: Vec<_> = shares
+                    .iter()
+                    .map(|share| (share.name.clone(), share.address.share().to_owned()))
+                    .collect();
+                prop_assert_eq!(read, entries);
+            },
+            Err(ConfigError::Empty(_)) => prop_assert!(entries.is_empty()),
+            Err(ConfigError::RepeatedName(_)) => prop_assert!(repeated(|(name, _)| name)),
+            Err(ConfigError::RepeatedMountPoint(_)) => prop_assert!(repeated(|(_, share)| share)),
+            Err(problem) => prop_assert!(false, "{problem}"),
+        }
     });
 }
