@@ -1,0 +1,28 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>P4suta/renovate-config"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Update the crates that the tool image installs.",
+      "managerFilePatterns": ["/^verification/tools/Dockerfile$/"],
+      "matchStrings": ["(?<depName>kani-verifier|cargo-mutants|cargo-fuzz)@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "crate"
+    },
+    {
+      "customType": "regex",
+      "description": "Keep the toolchain of the tool image equal to the version of its base image.",
+      "managerFilePatterns": ["/^verification/tools/Dockerfile$/"],
+      "matchStrings": ["RUSTUP_TOOLCHAIN=(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "rust",
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Look up the Samba package where the Alpine image installs it from.",
+      "matchDatasources": ["apk"],
+      "registryUrls": ["https://dl-cdn.alpinelinux.org/alpine?branch=latest-stable&components=main&arch=x86_64"]
+    }
+  ]
+}
