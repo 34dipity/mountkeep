@@ -34,6 +34,7 @@ struct State {
     answers_at: Duration,
     asked: Vec<String>,
     gathering: usize,
+    reports: usize,
     lines: Vec<(Channel, String)>,
     output_closed: bool,
 }
@@ -71,6 +72,10 @@ impl Fake {
         self.state().gathering = servers;
     }
 
+    pub(crate) fn answer_after_reports(&self, lines: usize) {
+        self.state().reports = lines;
+    }
+
     pub(crate) fn answer_at(&self, moment: Duration) {
         self.state().answers_at = moment;
     }
@@ -104,7 +109,7 @@ impl System for Fake {
         let (state, waited) = self
             .changed
             .wait_timeout_while(self.state(), PATIENCE, |state| {
-                state.asked.len() < state.gathering
+                state.asked.len() < state.gathering || state.lines.len() < state.reports
             })
             .expect("no poisoned state");
         let silent = waited.timed_out()
@@ -154,6 +159,7 @@ impl System for Fake {
         }
         state.lines.push((channel, line.to_owned()));
         drop(state);
+        self.changed.notify_all();
         Ok(())
     }
 }

@@ -78,11 +78,29 @@ pub fn run<S: System>(arguments: Arguments, home: &Path, system: &S) -> Result<O
     match arguments.action {
         Action::Status { names } => {
             let shares = config::select(config::load(&config)?, &names)?;
-            each(system, &shares, Wait::Forever, observe)
+            let reports = each(&shares, |share| {
+                let mut keeper = Keeper::new(system, share, Wait::Forever);
+                let verdict = observe(&mut keeper);
+                let line = keeper.describe(&verdict);
+                Ok((verdict, line))
+            })?;
+            for (verdict, line) in &reports {
+                system.print(channel_of(verdict), line)?;
+            }
+            Ok(every_share_is_mounted(
+                reports.iter().map(|(verdict, _)| verdict),
+            ))
         },
         Action::Mount { names, wait } => {
             let shares = config::select(config::load(&config)?, &names)?;
-            each(system, &shares, deadline(wait, system.now()), ensure)
+            let wait = deadline(wait, system.now());
+            let verdicts = each(&shares, |share| {
+                let mut keeper = Keeper::new(system, share, wait);
+                let verdict = ensure(&mut keeper);
+                system.print(channel_of(&verdict), &keeper.describe(&verdict))?;
+                Ok(verdict)
+            })?;
+            Ok(every_share_is_mounted(&verdicts))
         },
     }
 }
@@ -97,33 +115,21 @@ fn deadline(limit: Option<Limit>, now: Duration) -> Wait {
     }
 }
 
-fn each<'run, S: System>(
-    system: &'run S,
-    shares: &'run [Share],
-    wait: Wait,
-    judge: fn(&mut Keeper<'run, S>) -> Verdict<Mount>,
-) -> Result<Outcome> {
-    let reports = on_threads(shares, |share| {
-        let mut keeper = Keeper::new(system, share, wait);
-        let verdict = judge(&mut keeper);
-        let line = keeper.describe(&verdict);
-        (verdict, line)
-    })?;
-    let mut outcome = Outcome::Fulfilled;
-    for (verdict, line) in reports {
-        system.print(channel_of(&verdict), &line)?;
-        if verdict != Verdict::Mounted {
-            outcome = Outcome::Unfulfilled;
-        }
+fn every_share_is_mounted<'verdict>(
+    verdicts: impl IntoIterator<Item = &'verdict Verdict<Mount>>,
+) -> Outcome {
+    if verdicts
+        .into_iter()
+        .all(|verdict| *verdict == Verdict::Mounted)
+    {
+        Outcome::Fulfilled
+    } else {
+        Outcome::Unfulfilled
     }
-    Ok(outcome)
 }
 
 /// Handles every share on its own thread, so one absent server never delays another share.
-fn on_threads<'run, T: Send>(
-    shares: &'run [Share],
-    handle: impl Fn(&'run Share) -> T + Sync,
-) -> Result<Vec<T>> {
+fn each<T: Send>(shares: &[Share], handle: impl Fn(&Share) -> Result<T> + Sync) -> Result<Vec<T>> {
     thread::scope(|scope| {
         let workers: Vec<_> = shares
             .iter()
@@ -134,7 +140,7 @@ fn on_threads<'run, T: Send>(
             .map(|worker| {
                 worker
                     .join()
-                    .map_err(|_panic| anyhow!("a share's worker panicked"))
+                    .map_err(|_panic| anyhow!("a share's worker panicked"))?
             })
             .collect()
     })
@@ -267,6 +273,23 @@ mod tests {
         assert_eq!(
             desk.system.mount_calls(),
             [("smb://nas/photos".to_owned(), None)]
+        );
+    }
+
+    #[test]
+    fn a_finished_mount_is_reported_while_another_share_waits() {
+        let desk = Desk::configured();
+        desk.system.answer_after_reports(1);
+        desk.system.list_mount("//me@nas/photos", "/Volumes/photos");
+        desk.system
+            .place_next_mount("//me@office/files", "/Volumes/files");
+        assert_eq!(desk.run("mount photos work"), "Fulfilled");
+        assert_eq!(
+            desk.system.lines(),
+            [
+                out("photos: mounted at /Volumes/photos"),
+                out("work: mounted at /Volumes/files"),
+            ]
         );
     }
 
