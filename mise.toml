@@ -91,3 +91,7 @@ run = "cargo deny check"
 description = "The fast gate: formatting, lints, tests, the bare-metal core, spelling, and dependencies"
 depends = ["fmt:check", "clippy", "test", "pure", "deny"]
 run = "typos"
+
+[tasks.install]
+description = "Install the binary from this checkout"
+run = "cargo install --locked --path crates/mountkeep"
