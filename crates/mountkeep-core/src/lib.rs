@@ -3,4 +3,4 @@
 
 mod status;
 
-pub use status::{Refusal, Status, macos, outcome};
+pub use status::{Refusal, Status, macos};

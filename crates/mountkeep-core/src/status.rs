@@ -14,10 +14,22 @@ pub enum Refusal {
     Unexplained(Status),
 }
 
-/// Reads the status of a mount call, where an existing mount counts as done.
-pub const fn outcome(code: i32) -> Result<(), Refusal> {
-    match code {
-        macos::DONE | macos::EEXIST => Ok(()),
-        _ => Err(Refusal::Unexplained(Status(code))),
+impl Status {
+    #[must_use]
+    pub const fn new(code: i32) -> Self {
+        Self(code)
+    }
+
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+
+    /// Reads the status of a mount call, where an existing mount counts as done.
+    pub const fn outcome(self) -> Result<(), Refusal> {
+        match self.0 {
+            macos::DONE | macos::EEXIST => Ok(()),
+            _ => Err(Refusal::Unexplained(self)),
+        }
     }
 }
