@@ -102,7 +102,8 @@ impl Address {
     /// Whether a mount of `mounted` gives this address what it asks for.
     #[must_use]
     pub fn is_served_by(&self, mounted: &Self) -> bool {
-        self.host.eq_ignore_ascii_case(&mounted.host)
+        self.port == mounted.port
+            && self.host.eq_ignore_ascii_case(&mounted.host)
             && self.share.eq_ignore_ascii_case(&mounted.share)
     }
 }
@@ -128,12 +129,14 @@ mod tests {
     }
 
     #[test]
-    fn another_server_or_share_is_another_address() {
+    fn another_server_share_or_port_is_another_address() {
         let mounted = source("//someone@nas/home");
         assert!(address("smb://nas/home").is_served_by(&mounted));
         assert!(address("smb://NAS/Home/").is_served_by(&mounted));
+        assert!(address("smb://nas:445/home").is_served_by(&mounted));
         assert!(!address("smb://nas2/home").is_served_by(&mounted));
         assert!(!address("smb://nas/homes").is_served_by(&mounted));
+        assert!(!address("smb://nas:4450/home").is_served_by(&mounted));
     }
 
     #[test]
