@@ -62,7 +62,10 @@ impl<'run, S: System> Keeper<'run, S> {
                 address.host(),
                 meaning(*status)
             ),
-            Verdict::Failed(_) => "not mounted".to_owned(),
+            Verdict::Failed(Failure::Unlocated(status)) => {
+                format!("can't read the mount table: {}", meaning(*status))
+            },
+            Verdict::Failed(Failure::NotMounted) => "not mounted".to_owned(),
         };
         format!("{}: {reason}", self.share.name)
     }
@@ -239,6 +242,17 @@ mod tests {
                 format!("photos: nas answers, but the mount failed: {meaning}")
             );
         }
+    }
+
+    #[test]
+    fn an_unreadable_mount_table_is_explained() {
+        assert_eq!(
+            described(&Verdict::Failed(Failure::Unlocated(Status::new(5)))),
+            format!(
+                "photos: can't read the mount table: {}",
+                io::Error::from_raw_os_error(5)
+            )
+        );
     }
 
     #[test]
