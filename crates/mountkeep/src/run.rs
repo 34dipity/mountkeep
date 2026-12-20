@@ -192,6 +192,15 @@ mod tests {
     }
 
     #[test]
+    fn a_mount_without_a_wait_tries_once() {
+        let desk = Desk::configured();
+        desk.system.refuse_mounts(-6602);
+        assert_eq!(desk.run("mount photos"), "Unfulfilled");
+        assert_eq!(desk.system.mount_calls().len(), 1);
+        assert_eq!(desk.system.sleeps().len(), 0);
+    }
+
+    #[test]
     fn names_select_shares_in_the_order_of_the_file() {
         let desk = Desk::configured();
         assert_eq!(desk.run("status music photos"), "Unfulfilled");

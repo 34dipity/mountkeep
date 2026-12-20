@@ -20,6 +20,7 @@ pub(crate) struct Fake {
 #[derive(Debug, Default)]
 struct State {
     now: Duration,
+    sleeps: Vec<Duration>,
     table: Vec<Mount>,
     placements: Vec<Mount>,
     status: i32,
@@ -39,6 +40,14 @@ impl Fake {
 
     pub(crate) fn place_next_mount(&self, source: &str, point: &str) {
         self.state().placements.push(smb(source, point));
+    }
+
+    pub(crate) fn sleeps(&self) -> Vec<Duration> {
+        self.state().sleeps.clone()
+    }
+
+    pub(crate) fn refuse_mounts(&self, status: i32) {
+        self.state().status = status;
     }
 
     pub(crate) fn mount_calls(&self) -> Vec<(String, Option<PathBuf>)> {
@@ -91,6 +100,7 @@ impl System for Fake {
     fn sleep(&self, duration: Duration) {
         let mut state = self.state();
         state.now = state.now.saturating_add(duration);
+        state.sleeps.push(duration);
     }
 
     fn launchctl(&self, _arguments: &[&Path]) -> io::Result<Reply> {
