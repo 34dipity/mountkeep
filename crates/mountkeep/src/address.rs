@@ -4,6 +4,7 @@ use percent_encoding::percent_decode_str;
 use url::{Host, Url};
 
 const SCHEME: &str = "smb";
+const DEFAULT_PORT: u16 = 445;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AddressError {
@@ -28,6 +29,7 @@ pub enum AddressError {
 pub struct Address {
     url: String,
     host: String,
+    port: u16,
     share: String,
 }
 
@@ -55,6 +57,7 @@ impl Address {
         }
         Ok(Self {
             host,
+            port: url.port().unwrap_or(DEFAULT_PORT),
             share,
             url: url.into(),
         })
@@ -68,6 +71,11 @@ impl Address {
     #[must_use]
     pub fn host(&self) -> &str {
         &self.host
+    }
+
+    #[must_use]
+    pub const fn port(&self) -> u16 {
+        self.port
     }
 
     #[must_use]
@@ -94,10 +102,12 @@ mod tests {
 
     #[test]
     fn every_part_is_read_and_decoded() {
-        let full = address("smb://nas/%E5%86%99%E7%9C%9F%202026/");
+        let full = address("smb://nas:4450/%E5%86%99%E7%9C%9F%202026/");
+        assert_eq!(full.port(), 4450);
         assert_eq!(full.share(), "写真 2026");
         let short = address("smb://nas/home");
         assert_eq!(short.url(), "smb://nas/home");
+        assert_eq!(short.port(), 445);
     }
 
     #[test]
