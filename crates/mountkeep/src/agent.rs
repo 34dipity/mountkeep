@@ -9,6 +9,8 @@ use crate::system::{Reply, System};
 const LABEL: &str = "dev.mountkeep.login";
 const PROLOG: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">"#;
+/// XML 1.0 has no way to write these two characters, or any control character but the tab and line ends.
+const OUTSIDE_XML: [char; 2] = ['\u{fffe}', '\u{ffff}'];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum State {
@@ -51,13 +53,14 @@ impl<'run, S: System> Agent<'run, S> {
     }
 
     pub(crate) fn install(&self, program: &Path, config: &Path) -> Result<()> {
+        let document = render(program, config, &self.log)?;
         for path in [&self.property_list, &self.log] {
             if let Some(directory) = path.parent() {
                 fs::create_dir_all(directory)
                     .with_context(|| format!("can't create {}", directory.display()))?;
             }
         }
-        fs::write(&self.property_list, render(program, config, &self.log))
+        fs::write(&self.property_list, document)
             .with_context(|| format!("can't write {}", self.property_list.display()))?;
         let reply = self.launchctl(&["bootstrap".as_ref(), &self.domain, &self.property_list])?;
         succeeded(&reply, "bootstrap")
@@ -86,9 +89,9 @@ fn succeeded(reply: &Reply, operation: &str) -> Result<()> {
     bail!("launchctl {operation} failed: {}", reply.message.trim())
 }
 
-fn render(program: &Path, config: &Path, log: &Path) -> String {
-    let (program, config, log) = (escaped(program), escaped(config), escaped(log));
-    format!(
+fn render(program: &Path, config: &Path, log: &Path) -> Result<String> {
+    let (program, config, log) = (escaped(program)?, escaped(config)?, escaped(log)?);
+    Ok(format!(
         r#"{PROLOG}
 <plist version="1.0">
 <dict>
@@ -113,18 +116,27 @@ fn render(program: &Path, config: &Path, log: &Path) -> String {
 </dict>
 </plist>
 "#
-    )
+    ))
 }
 
-fn escaped(path: &Path) -> String {
-    path.to_string_lossy()
+fn escaped(path: &Path) -> Result<String> {
+    let text = path
+        .to_str()
+        .with_context(|| format!("{} isn't UTF-8", path.display()))?;
+    if text.contains(char::is_control) || text.contains(OUTSIDE_XML) {
+        bail!("a property list can't hold the path {text:?}");
+    }
+    Ok(text
         .replace('&', "&amp;")
         .replace('<', "&lt;")
-        .replace('>', "&gt;")
+        .replace('>', "&gt;"))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
     use tempfile::TempDir;
 
     use super::*;
@@ -180,6 +192,37 @@ mod tests {
         let document = fs::read_to_string(agent.property_list()).expect("a property list");
         assert!(document.contains("<string>/Users/a&amp;b/bin/mountkeep</string>"));
         assert!(document.contains("<string>/Users/a&amp;b/&lt;config&gt;.toml</string>"));
+    }
+
+    #[test]
+    fn a_path_outside_the_property_list_format_changes_nothing() {
+        for (name, message) in [
+            (
+                &b"line\nbreak"[..],
+                r#"a property list can't hold the path "/line\nbreak""#,
+            ),
+            (b"nul\0", r#"a property list can't hold the path "/nul\0""#),
+            (
+                "\u{fffe}".as_bytes(),
+                r#"a property list can't hold the path "/\u{fffe}""#,
+            ),
+            (
+                "\u{ffff}".as_bytes(),
+                r#"a property list can't hold the path "/\u{ffff}""#,
+            ),
+            (b"\xff", "/\u{fffd} isn't UTF-8"),
+        ] {
+            let (system, home) = (Fake::default(), home());
+            let config = Path::new("/").join(OsStr::from_bytes(name));
+            assert_eq!(
+                agent(&system, &home)
+                    .install(PROGRAM.as_ref(), &config)
+                    .map_err(|problem| problem.to_string()),
+                Err(message.to_owned())
+            );
+            assert!(!home.path().join("Library").exists());
+            assert_eq!(system.launchctl_calls().len(), 0);
+        }
     }
 
     #[test]
