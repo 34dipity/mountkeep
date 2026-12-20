@@ -30,6 +30,7 @@ struct State {
     silent: Vec<String>,
     answers_at: Duration,
     lines: Vec<(Channel, String)>,
+    output_closed: bool,
 }
 
 impl Fake {
@@ -63,6 +64,10 @@ impl Fake {
 
     pub(crate) fn answer_at(&self, moment: Duration) {
         self.state().answers_at = moment;
+    }
+
+    pub(crate) fn close_output(&self) {
+        self.state().output_closed = true;
     }
 
     pub(crate) fn lines(&self) -> Vec<(Channel, String)> {
@@ -123,7 +128,12 @@ impl System for Fake {
     }
 
     fn print(&self, channel: Channel, line: &str) -> io::Result<()> {
-        self.state().lines.push((channel, line.to_owned()));
+        let mut state = self.state();
+        if state.output_closed {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        state.lines.push((channel, line.to_owned()));
+        drop(state);
         Ok(())
     }
 }

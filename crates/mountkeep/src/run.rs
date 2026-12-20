@@ -279,6 +279,17 @@ mod tests {
     }
 
     #[test]
+    fn a_closed_output_stops_no_mount() {
+        let desk = Desk::configured();
+        desk.system.close_output();
+        desk.system.answer_at(Duration::from_secs(5));
+        desk.system
+            .place_next_mount("//me@nas/photos", "/Volumes/photos");
+        assert_eq!(desk.run("mount photos --wait"), "broken pipe");
+        assert_eq!(desk.system.mount_calls().len(), 1);
+    }
+
+    #[test]
     fn a_limit_is_a_whole_number_of_seconds() {
         let desk = Desk::configured();
         for limit in ["-1", "1.5", "soon", ""] {
