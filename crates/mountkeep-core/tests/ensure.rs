@@ -76,6 +76,18 @@ fn an_absent_share_is_mounted_and_judged_by_the_table_again() {
 }
 
 #[test]
+fn an_unreachable_server_is_awaited_without_a_mount_call() {
+    let mut port = Script {
+        reaches: [Reach::Unreachable; 8].into(),
+        waits_allowed: 7,
+        ..Script::default()
+    };
+    assert_eq!(ensure(&mut port), Verdict::Failed(Failure::Unreachable));
+    assert_eq!(port.mounted, 0);
+    assert_eq!(port.pauses, [1, 2, 4, 8, 16, 30, 30]);
+}
+
+#[test]
 fn a_server_that_appears_later_gets_its_share_mounted() {
     let mut port = Script {
         tables: [

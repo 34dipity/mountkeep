@@ -36,6 +36,11 @@ pub struct Pause(u16);
 
 impl Pause {
     pub const FIRST: Self = Self(1);
+    pub const LONGEST: Self = Self(30);
+
+    fn next(self) -> Self {
+        Self(self.0.saturating_mul(2)).min(Self::LONGEST)
+    }
 
     #[must_use]
     pub const fn seconds(self) -> u16 {
@@ -63,14 +68,16 @@ pub fn observe<P: Port>(port: &mut P) -> Verdict<P::Mount> {
 
 /// Mounts an absent share, and waits for an unreachable server while the port's patience remains.
 pub fn ensure<P: Port>(port: &mut P) -> Verdict<P::Mount> {
+    let mut pause = Pause::FIRST;
     loop {
         let failure = match attempt(port) {
             Ok(verdict) => return verdict,
             Err(failure) => failure,
         };
-        if failure != Failure::Unreachable || port.wait(Pause::FIRST) == Patience::Spent {
+        if failure != Failure::Unreachable || port.wait(pause) == Patience::Spent {
             return Verdict::Failed(failure);
         }
+        pause = pause.next();
     }
 }
 
