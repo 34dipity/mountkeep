@@ -1,4 +1,4 @@
-use mountkeep_core::{Located, Patience, Pause, Port, Reach, Refusal, Status, Verdict};
+use mountkeep_core::{Failure, Located, Patience, Pause, Port, Reach, Refusal, Status, Verdict};
 
 use crate::config::Share;
 use crate::system::System;
@@ -18,8 +18,12 @@ impl<'run, S: System> Keeper<'run, S> {
 
     pub(crate) fn describe(&self, verdict: &Verdict<Mount>) -> String {
         let expected = self.share.mount_point.path().display();
+        let address = &self.share.address;
         let reason = match verdict {
             Verdict::Mounted => format!("mounted at {expected}"),
+            Verdict::Failed(Failure::Unreachable) => {
+                format!("{}:{} is unreachable", address.host(), address.port())
+            },
             Verdict::Elsewhere(_) | Verdict::Occupied(_) | Verdict::Failed(_) => {
                 "not mounted".to_owned()
             },
@@ -41,7 +45,12 @@ impl<S: System> Port for Keeper<'_, S> {
     }
 
     fn reach(&mut self) -> Reach {
-        Reach::Reachable
+        let address = &self.share.address;
+        if self.system.answers(address.host(), address.port()) {
+            Reach::Reachable
+        } else {
+            Reach::Unreachable
+        }
     }
 
     fn mount(&mut self) -> Result<(), Refusal> {

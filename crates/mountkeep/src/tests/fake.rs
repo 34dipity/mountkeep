@@ -8,6 +8,7 @@ use mountkeep_core::Status;
 use crate::system::{Channel, Reply, System};
 use crate::table::Mount;
 
+const PORT: u16 = 445;
 const PROGRAM: &str = "/opt/a&b/mountkeep";
 
 /// A Mac in memory, where sleeping moves the clock.
@@ -20,6 +21,7 @@ pub(crate) struct Fake {
 struct State {
     now: Duration,
     table: Vec<Mount>,
+    silent: Vec<String>,
     lines: Vec<(Channel, String)>,
 }
 
@@ -30,6 +32,10 @@ impl Fake {
 
     pub(crate) fn list_mount(&self, source: &str, point: &str) {
         self.state().table.push(smb(source, point));
+    }
+
+    pub(crate) fn silence(&self, host: &str) {
+        self.state().silent.push(host.to_owned());
     }
 
     pub(crate) fn lines(&self) -> Vec<(Channel, String)> {
@@ -50,8 +56,9 @@ impl System for Fake {
         Ok(self.state().table.clone())
     }
 
-    fn answers(&self, _host: &str, _port: u16) -> bool {
-        true
+    fn answers(&self, host: &str, port: u16) -> bool {
+        assert_eq!(port, PORT);
+        !self.state().silent.iter().any(|silent| silent == host)
     }
 
     fn mount(&self, _url: &str, _directory: Option<&Path>) -> Status {

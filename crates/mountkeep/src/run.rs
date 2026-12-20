@@ -115,6 +115,26 @@ mod tests {
         (Channel::Output, line.to_owned())
     }
 
+    fn err(line: &str) -> (Channel, String) {
+        (Channel::Error, line.to_owned())
+    }
+
+    #[test]
+    fn a_status_tells_a_silent_server_from_a_missing_mount() {
+        let desk = Desk::configured();
+        desk.system.silence("office");
+        desk.system.list_mount("//me@nas/music", "/Volumes/music");
+        assert_eq!(desk.run("status"), "Unfulfilled");
+        assert_eq!(
+            desk.system.lines(),
+            [
+                err("photos: not mounted"),
+                err("work: office:445 is unreachable"),
+                out("music: mounted at /Volumes/music"),
+            ]
+        );
+    }
+
     #[test]
     fn a_status_of_mounted_shares_is_fulfilled() {
         let desk = Desk::configured();
