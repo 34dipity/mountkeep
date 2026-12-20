@@ -1,0 +1,21 @@
+avoid-breaking-exported-api = false
+msrv = "1.99.0"
+cognitive-complexity-threshold = 18
+too-many-arguments-threshold = 5
+too-many-lines-threshold = 100
+
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+doc-valid-idents = ["macOS", "NetFS", "SMB", "LaunchAgent"]
+
+disallowed-methods = [
+  { path = "std::process::exit", reason = "return an ExitCode from main" },
+  { path = "std::env::set_var", reason = "races with other threads" },
+  { path = "std::env::remove_var", reason = "races with other threads" },
+  { path = "core::result::Result::ok", reason = "turns a failure into absence; match the error" },
+  { path = "core::result::Result::unwrap_or_default", reason = "turns a failure into a stand-in; match the error" },
+]
