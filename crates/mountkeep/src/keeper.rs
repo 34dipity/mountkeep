@@ -57,6 +57,11 @@ impl<'run, S: System> Keeper<'run, S> {
             Verdict::Failed(Failure::Refused(Refusal::MissingShare)) => {
                 format!("{} has no share named {}", address.host(), address.share())
             },
+            Verdict::Failed(Failure::Refused(Refusal::Unexplained(status))) => format!(
+                "{} answers, but the mount failed: {}",
+                address.host(),
+                meaning(*status)
+            ),
             Verdict::Failed(_) => "not mounted".to_owned(),
         };
         format!("{}: {reason}", self.share.name)
@@ -143,6 +148,15 @@ fn status(error: &io::Error) -> Status {
     Status::new(error.raw_os_error().unwrap_or_default())
 }
 
+fn meaning(status: Status) -> String {
+    let code = status.get();
+    if code.is_positive() {
+        io::Error::from_raw_os_error(code).to_string()
+    } else {
+        format!("macOS returned the status {code}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::symlink;
@@ -211,6 +225,20 @@ mod tests {
             refused(Refusal::MissingShare),
             "photos: nas has no share named home"
         );
+    }
+
+    #[test]
+    fn an_unexpected_status_is_explained() {
+        for (code, meaning) in [
+            (5, io::Error::from_raw_os_error(5).to_string()),
+            (0, "macOS returned the status 0".to_owned()),
+            (-6602, "macOS returned the status -6602".to_owned()),
+        ] {
+            assert_eq!(
+                refused(Refusal::Unexplained(Status::new(code))),
+                format!("photos: nas answers, but the mount failed: {meaning}")
+            );
+        }
     }
 
     #[test]
