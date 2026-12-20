@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use clap::{Parser, Subcommand};
 use mountkeep_core::{Verdict, ensure, observe};
 
@@ -55,6 +55,8 @@ enum Action {
 
 #[derive(Debug, Clone, Copy, Subcommand)]
 enum AgentAction {
+    /// Mount every share now and at each login
+    Install,
     /// Report whether launchd knows the agent
     Status,
 }
@@ -112,17 +114,30 @@ pub fn run<S: System>(arguments: Arguments, home: &Path, system: &S) -> Result<O
             })?;
             Ok(every_share_is_mounted(&verdicts))
         },
-        Action::Agent(action) => manage(action, &Agent::of_user(system, home)?, system),
+        Action::Agent(action) => manage(action, &Agent::of_user(system, home)?, &config, system),
     }
 }
 
-fn manage<S: System>(action: AgentAction, agent: &Agent<'_, S>, system: &S) -> Result<Outcome> {
+fn manage<S: System>(
+    action: AgentAction,
+    agent: &Agent<'_, S>,
+    config: &Path,
+    system: &S,
+) -> Result<Outcome> {
+    let list = agent.property_list().display();
     let (line, outcome) = match action {
+        AgentAction::Install => {
+            let program = system.program().context("can't find this program's path")?;
+            agent.install(&program, config)?;
+            let line = format!(
+                "installed {list} for {}; it logs to {}",
+                program.display(),
+                agent.log().display()
+            );
+            (line, Outcome::Fulfilled)
+        },
         AgentAction::Status => match agent.state()? {
-            State::Loaded => (
-                format!("loaded from {}", agent.property_list().display()),
-                Outcome::Fulfilled,
-            ),
+            State::Loaded => (format!("loaded from {list}"), Outcome::Fulfilled),
             State::Unloaded => ("not loaded".to_owned(), Outcome::Unfulfilled),
         },
     };
@@ -430,6 +445,24 @@ mod tests {
                 vec!["print".into(), service]
             ]
         );
+    }
+
+    #[test]
+    fn an_agent_install_writes_its_property_list() {
+        let desk = Desk::configured();
+        assert_eq!(desk.run("agent install"), "Fulfilled");
+        let library = desk.home.path().join("Library");
+        let list = library.join("LaunchAgents/dev.mountkeep.login.plist");
+        assert_eq!(
+            desk.system.lines(),
+            [out(&format!(
+                "installed {} for /opt/a&b/mountkeep; it logs to {}",
+                list.display(),
+                library.join("Logs/mountkeep.log").display()
+            ))]
+        );
+        let document = std::fs::read_to_string(&list).expect("a property list");
+        assert!(document.contains("/.config/mountkeep/config.toml</string>"));
     }
 
     #[test]
