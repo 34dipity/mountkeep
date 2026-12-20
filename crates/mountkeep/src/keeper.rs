@@ -50,6 +50,10 @@ impl<'run, S: System> Keeper<'run, S> {
             Verdict::Elsewhere(Mount { point, .. }) => {
                 format!("mounted at {} instead of {expected}", point.display())
             },
+            Verdict::Failed(Failure::Refused(Refusal::Credentials)) => format!(
+                "{} refused the saved password; connect once in Finder and save it in the Keychain",
+                address.host()
+            ),
             Verdict::Failed(_) => "not mounted".to_owned(),
         };
         format!("{}: {reason}", self.share.name)
@@ -183,6 +187,18 @@ mod tests {
         assert_eq!(
             described(&Verdict::Elsewhere(mount("//nas/home", "/Volumes/home-1"))),
             "photos: mounted at /Volumes/home-1 instead of /Volumes/home"
+        );
+    }
+
+    fn refused(refusal: Refusal) -> String {
+        described(&Verdict::Failed(Failure::Refused(refusal)))
+    }
+
+    #[test]
+    fn a_refused_password_leads_to_the_keychain() {
+        assert_eq!(
+            refused(Refusal::Credentials),
+            "photos: nas refused the saved password; connect once in Finder and save it in the Keychain"
         );
     }
 
