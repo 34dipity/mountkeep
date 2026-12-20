@@ -46,7 +46,7 @@ impl System for Mac {
     }
 
     fn program(&self) -> io::Result<PathBuf> {
-        Err(io::ErrorKind::Unsupported.into())
+        std::env::current_exe()
     }
 
     fn print(&self, _channel: Channel, _line: &str) -> io::Result<()> {
@@ -57,6 +57,12 @@ impl System for Mac {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_agent_starts_the_running_program() {
+        let program = std::env::current_exe().expect("a running program");
+        assert!(Mac::new().program().is_ok_and(|path| path == program));
+    }
 
     #[test]
     fn the_clock_advances_by_at_least_a_sleep() {
