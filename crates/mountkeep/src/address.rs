@@ -181,6 +181,13 @@ mod tests {
     }
 
     #[test]
+    fn encoded_and_literal_share_names_agree() {
+        let wanted = address("smb://nas/写真 2026");
+        assert_eq!(wanted.share(), "写真 2026");
+        assert!(wanted.is_served_by(&source("//someone@nas/%E5%86%99%E7%9C%9F%202026")));
+    }
+
+    #[test]
     fn unusable_urls_name_their_problem() {
         for (problem, texts) in [
             ("not a URL", &["nas/home"][..]),
