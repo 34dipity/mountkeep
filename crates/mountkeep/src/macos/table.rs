@@ -14,10 +14,16 @@ pub(super) fn read() -> io::Result<Vec<Mount>> {
     read_from(USUAL_ENTRIES)
 }
 
-fn read_from(capacity: usize) -> io::Result<Vec<Mount>> {
-    let mut buffer = Vec::with_capacity(capacity);
-    fill(&mut buffer)?;
-    Ok(buffer.iter().map(mount).collect())
+/// Doubles `capacity` while the buffer is full, because a full buffer may have cut the table off.
+fn read_from(mut capacity: usize) -> io::Result<Vec<Mount>> {
+    loop {
+        let mut buffer = Vec::with_capacity(capacity);
+        fill(&mut buffer)?;
+        if buffer.len() < buffer.capacity() {
+            return Ok(buffer.iter().map(mount).collect());
+        }
+        capacity = capacity.saturating_mul(2);
+    }
 }
 
 /// Fills the capacity of `buffer` with entries of the kernel.
@@ -44,4 +50,16 @@ fn mount(entry: &libc::statfs) -> Mount {
 
 fn bytes(field: &[c_char]) -> impl Iterator<Item = u8> {
     field.iter().map(|character| character.cast_unsigned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_buffer_that_starts_too_small_still_reads_the_whole_table() {
+        let whole = read().expect("a readable mount table");
+        let grown = read_from(1).expect("a readable mount table");
+        assert_eq!(grown, whole);
+    }
 }
