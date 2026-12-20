@@ -28,3 +28,8 @@ fn the_address_corpus_holds() {
 fn the_config_corpus_holds() {
     replay("config", checks::config);
 }
+
+#[test]
+fn the_table_corpus_holds() {
+    replay("table", checks::table);
+}
