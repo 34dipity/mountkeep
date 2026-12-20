@@ -1,5 +1,6 @@
 use std::fs;
 use std::io;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mountkeep_core::{Failure, Located, Patience, Pause, Port, Reach, Refusal, Status, Verdict};
@@ -19,22 +20,24 @@ pub(crate) enum Wait {
 pub(crate) struct Keeper<'run, S> {
     system: &'run S,
     share: &'run Share,
+    expected: PathBuf,
     wait: Wait,
     announced: bool,
 }
 
 impl<'run, S: System> Keeper<'run, S> {
-    pub(crate) const fn new(system: &'run S, share: &'run Share, wait: Wait) -> Self {
+    pub(crate) fn new(system: &'run S, share: &'run Share, wait: Wait) -> Self {
         Self {
             system,
             share,
+            expected: expected(&share.mount_point),
             wait,
             announced: false,
         }
     }
 
     pub(crate) fn describe(&self, verdict: &Verdict<Mount>) -> String {
-        let expected = self.share.mount_point.path().display();
+        let expected = self.expected.display();
         let address = &self.share.address;
         let reason = match verdict {
             Verdict::Mounted => format!("mounted at {expected}"),
@@ -69,8 +72,7 @@ impl<S: System> Port for Keeper<'_, S> {
 
     fn locate(&mut self) -> Result<Located<Mount>, Status> {
         let mounts = self.system.mounts().map_err(|error| status(&error))?;
-        let expected = self.share.mount_point.path();
-        Ok(table::find(&self.share.address, expected, mounts))
+        Ok(table::find(&self.share.address, &self.expected, mounts))
     }
 
     fn reach(&mut self) -> Reach {
@@ -87,7 +89,8 @@ impl<S: System> Port for Keeper<'_, S> {
             MountPoint::SystemDefault(_) => None,
             MountPoint::Chosen(path) => {
                 fs::create_dir_all(path).map_err(|error| Refusal::Unexplained(status(&error)))?;
-                Some(path.as_path())
+                self.expected = resolved(path);
+                Some(self.expected.as_path())
             },
         };
         self.system
@@ -110,17 +113,33 @@ impl<S: System> Port for Keeper<'_, S> {
     }
 }
 
+fn expected(mount_point: &MountPoint) -> PathBuf {
+    match mount_point {
+        MountPoint::SystemDefault(path) => path.clone(),
+        MountPoint::Chosen(path) => resolved(path),
+    }
+}
+
+/// The path as the mount table spells it, resolved without touching the mounted share itself.
+fn resolved(path: &Path) -> PathBuf {
+    match (path.parent().map(Path::canonicalize), path.file_name()) {
+        (Some(Ok(parent)), Some(name)) => parent.join(name),
+        (Some(Err(_)) | None, _) | (_, None) => path.to_owned(),
+    }
+}
+
 fn status(error: &io::Error) -> Status {
     Status::new(error.raw_os_error().unwrap_or_default())
 }
 
 #[cfg(test)]
 mod tests {
-    use mountkeep_core::ensure;
+    use std::os::unix::fs::symlink;
+
+    use mountkeep_core::{ensure, observe};
 
     use super::*;
     use crate::address::Address;
-    use crate::config::MountPoint;
     use crate::tests::fake::Fake;
 
     const URL: &str = "smb://nas/home";
@@ -146,5 +165,25 @@ mod tests {
         assert_eq!(verdict, Verdict::Mounted);
         assert!(chosen.is_dir());
         assert_eq!(system.mount_calls(), [(URL.to_owned(), Some(chosen))]);
+    }
+
+    #[test]
+    fn a_chosen_directory_is_compared_by_its_real_path() {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let root = root.path().canonicalize().expect("a real path");
+        fs::create_dir_all(root.join("real")).expect("a directory");
+        symlink(root.join("real"), root.join("link")).expect("a link");
+        let resolved = root.join("real").join("photos");
+        let system = Fake::default();
+        system.place_next_mount(
+            "//someone@nas/home",
+            resolved.to_str().expect("a text path"),
+        );
+        let share = share(MountPoint::Chosen(root.join("link").join("photos")));
+        let verdict = ensure(&mut Keeper::new(&system, &share, ONCE));
+        assert_eq!(verdict, Verdict::Mounted);
+        let later = observe(&mut Keeper::new(&system, &share, ONCE));
+        assert_eq!(later, Verdict::Mounted);
+        assert_eq!(system.mount_calls(), [(URL.to_owned(), Some(resolved))]);
     }
 }
