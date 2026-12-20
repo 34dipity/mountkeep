@@ -3,7 +3,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use mountkeep_core::{Failure, Located, Patience, Pause, Port, Reach, Refusal, Status, Verdict};
+use mountkeep_core::{
+    Failure, Located, Patience, Pause, Port, Reach, Refusal, Status, Verdict, macos,
+};
 
 use crate::config::{MountPoint, Share};
 use crate::system::{Channel, System};
@@ -148,7 +150,7 @@ fn resolved(path: &Path) -> PathBuf {
 }
 
 fn status(error: &io::Error) -> Status {
-    Status::new(error.raw_os_error().unwrap_or_default())
+    Status::new(error.raw_os_error().unwrap_or(macos::EIO))
 }
 
 fn meaning(status: Status) -> String {
@@ -253,6 +255,12 @@ mod tests {
                 io::Error::from_raw_os_error(5)
             )
         );
+    }
+
+    #[test]
+    fn an_error_without_a_number_still_has_a_status() {
+        assert_eq!(status(&io::Error::from_raw_os_error(22)), Status::new(22));
+        assert_eq!(status(&io::Error::other("no number")), Status::new(5));
     }
 
     #[test]
