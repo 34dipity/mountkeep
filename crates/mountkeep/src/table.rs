@@ -6,6 +6,8 @@ use mountkeep_core::{Located, Sighting, locate};
 
 use crate::address::Address;
 
+const SMB_FILE_SYSTEM: &str = "smbfs";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mount {
     pub kind: OsString,
@@ -28,6 +30,9 @@ impl Mount {
     }
 
     fn serves(&self, address: &Address) -> bool {
+        if self.kind != SMB_FILE_SYSTEM {
+            return false;
+        }
         match self.source.to_str().map(Address::from_mount_source) {
             Some(Ok(mounted)) => address.is_served_by(&mounted),
             Some(Err(_)) | None => false,
@@ -53,12 +58,9 @@ pub fn find(address: &Address, expected: &Path, mounts: Vec<Mount>) -> Located<M
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
-    use mountkeep_core::Located;
+    use std::slice::from_ref;
 
     use super::*;
-    use crate::address::Address;
 
     fn mount(kind: &str, source: &str, point: &str) -> Mount {
         Mount {
@@ -86,5 +88,16 @@ mod tests {
             mount("smbfs", "//someone@nas/home", "/Volumes/home"),
         ];
         assert_eq!(found(&mounts), Located::Expected);
+    }
+
+    #[test]
+    fn another_volume_at_the_mount_point_occupies_it() {
+        for occupant in [
+            mount("apfs", "/dev/disk9s1", "/Volumes/home"),
+            mount("nfs", "//nas/home", "/Volumes/home"),
+            mount("smbfs", "unreadable", "/Volumes/home"),
+        ] {
+            assert_eq!(found(from_ref(&occupant)), Located::Occupied(occupant));
+        }
     }
 }
