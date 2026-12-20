@@ -48,3 +48,11 @@ pub trait Port {
     fn mount(&mut self) -> Result<(), Refusal>;
     fn wait(&mut self, pause: Pause) -> Patience;
 }
+
+/// Judges a share without mounting it.
+pub fn observe<P: Port>(port: &mut P) -> Verdict<P::Mount> {
+    match port.locate().map(Located::verdict) {
+        Ok(Some(verdict)) => verdict,
+        Ok(None) | Err(_) => Verdict::Failed(Failure::NotMounted),
+    }
+}

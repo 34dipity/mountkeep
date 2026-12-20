@@ -1,0 +1,70 @@
+use std::collections::VecDeque;
+
+use mountkeep_core::{
+    Failure, Located, Patience, Pause, Port, Reach, Refusal, Status, Verdict, observe,
+};
+
+#[derive(Debug, Default)]
+struct Script {
+    tables: VecDeque<Result<Located<&'static str>, Status>>,
+    reaches: VecDeque<Reach>,
+    mounts: VecDeque<Result<(), Refusal>>,
+    waits_allowed: usize,
+    pauses: Vec<u16>,
+    mounted: usize,
+}
+
+impl Port for Script {
+    type Mount = &'static str;
+
+    fn locate(&mut self) -> Result<Located<&'static str>, Status> {
+        self.tables.pop_front().unwrap_or(Ok(Located::Absent))
+    }
+
+    fn reach(&mut self) -> Reach {
+        self.reaches.pop_front().unwrap_or(Reach::Reachable)
+    }
+
+    fn mount(&mut self) -> Result<(), Refusal> {
+        self.mounted = self.mounted.saturating_add(1);
+        self.mounts.pop_front().unwrap_or(Err(UNEXPLAINED))
+    }
+
+    fn wait(&mut self, pause: Pause) -> Patience {
+        if self.pauses.len() == self.waits_allowed {
+            return Patience::Spent;
+        }
+        self.pauses.push(pause.seconds());
+        Patience::Remains
+    }
+}
+
+const STATUS: Status = Status::new(-6602);
+const UNEXPLAINED: Refusal = Refusal::Unexplained(STATUS);
+
+#[test]
+fn an_observation_reports_what_it_sees_and_never_mounts() {
+    for (located, reach, verdict) in [
+        (Ok(Located::Expected), Reach::Unreachable, Verdict::Mounted),
+        (
+            Ok(Located::Occupied("other")),
+            Reach::Unreachable,
+            Verdict::Occupied("other"),
+        ),
+        (
+            Ok(Located::Absent),
+            Reach::Reachable,
+            Verdict::Failed(Failure::NotMounted),
+        ),
+    ] {
+        let mut port = Script {
+            tables: [located].into(),
+            reaches: [reach].into(),
+            waits_allowed: usize::MAX,
+            ..Script::default()
+        };
+        assert_eq!(observe(&mut port), verdict);
+        assert_eq!(port.mounted, 0);
+        assert_eq!(port.pauses, [0_u16; 0]);
+    }
+}
