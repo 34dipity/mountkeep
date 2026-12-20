@@ -142,6 +142,23 @@ fn failures_without_an_explanation_stop_at_the_limit() {
 }
 
 #[test]
+fn time_spent_unreachable_costs_no_attempt() {
+    let limit = usize::from(Attempts::LIMIT);
+    let mut reaches = vec![Reach::Unreachable; 20];
+    reaches.extend([Reach::Reachable; 20]);
+    let mut port = Script {
+        reaches: reaches.into(),
+        waits_allowed: usize::MAX,
+        ..Script::default()
+    };
+    assert_eq!(
+        ensure(&mut port),
+        Verdict::Failed(Failure::Refused(UNEXPLAINED))
+    );
+    assert_eq!(port.mounted, limit);
+}
+
+#[test]
 fn an_unreadable_mount_table_never_leads_to_a_mount() {
     let mut port = Script {
         tables: vec![Err(STATUS); usize::from(Attempts::LIMIT)].into(),
