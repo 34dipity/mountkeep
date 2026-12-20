@@ -33,13 +33,18 @@ unsafe extern "C-unwind" {
 
 /// Mounts the URL at `directory`, or at a place that macOS chooses below `/Volumes`.
 pub(super) fn mount(url: &str, directory: Option<&Path>) -> Status {
-    Status::new(request(url, directory).unwrap_or(libc::EINVAL))
+    let status = mount_with(url, directory, &without_dialogs(), &Options::empty());
+    Status::new(status.unwrap_or(libc::EINVAL))
 }
 
 /// Returns the status of the call, or nothing when Core Foundation can't represent the URL or the path.
-fn request(url: &str, directory: Option<&Path>) -> Option<c_int> {
+fn mount_with(
+    url: &str,
+    directory: Option<&Path>,
+    open_options: &Options,
+    mount_options: &Options,
+) -> Option<c_int> {
     let url = CFURL::from_string(None, &CFString::from_str(url), None)?;
-    let mount_options = Options::empty();
     let directory = match directory {
         None => None,
         Some(path) => {
@@ -58,7 +63,7 @@ fn request(url: &str, directory: Option<&Path>) -> Option<c_int> {
             directory.as_deref(),
             None,
             None,
-            without_dialogs().as_opaque(),
+            open_options.as_opaque(),
             mount_options.as_opaque(),
             &raw mut mountpoints,
         )
@@ -77,4 +82,47 @@ fn without_dialogs() -> CFRetained<Options> {
         &CFString::from_static_str(NO_UI),
     );
     options
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    use objc2_core_foundation::CFNumber;
+
+    use super::*;
+
+    const FORCE_NEW_SESSION: &str = "ForceNewSession";
+    const MOUNT_FLAGS: &str = "MountFlags";
+
+    /// Kept after the test, because a recursive cleanup would descend into a share that failed to unmount.
+    fn directory() -> PathBuf {
+        let kept = tempfile::tempdir().expect("a temporary directory").keep();
+        kept.canonicalize().expect("a real path")
+    }
+
+    #[test]
+    #[ignore = "mounts the share in MOUNTKEEP_TEST_URL read-only in a separate session"]
+    fn the_keychain_answers_without_a_dialog() {
+        let url = std::env::var("MOUNTKEEP_TEST_URL").expect("MOUNTKEEP_TEST_URL names a share");
+        let place = directory();
+        let open_options = without_dialogs();
+        open_options.set(
+            &CFString::from_static_str(FORCE_NEW_SESSION),
+            CFBoolean::new(true),
+        );
+        let mount_options = Options::empty();
+        let flags = CFNumber::new_i32(libc::MNT_RDONLY | libc::MNT_DONTBROWSE);
+        mount_options.set(&CFString::from_static_str(MOUNT_FLAGS), &flags);
+
+        let status = mount_with(&url, Some(&place), &open_options, &mount_options);
+        let entries = std::fs::read_dir(&place).map(Iterator::count);
+        let unmounted = Command::new("/sbin/umount").arg(&place).status();
+        std::fs::remove_dir(&place).expect("an empty directory after the unmount");
+
+        assert_eq!(status, Some(0));
+        assert!(entries.is_ok_and(|count| count > 0));
+        assert!(unmounted.is_ok_and(|exit| exit.success()));
+    }
 }
