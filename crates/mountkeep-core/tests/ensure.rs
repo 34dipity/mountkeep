@@ -61,6 +61,11 @@ fn an_observation_reports_what_it_sees_and_never_mounts() {
             Reach::Unreachable,
             Verdict::Failed(Failure::Unreachable),
         ),
+        (
+            Err(STATUS),
+            Reach::Reachable,
+            Verdict::Failed(Failure::Unlocated(STATUS)),
+        ),
     ] {
         let mut port = Script {
             tables: [located].into(),

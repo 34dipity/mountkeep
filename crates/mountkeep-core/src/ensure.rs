@@ -1,12 +1,14 @@
 use crate::{Located, Refusal, Status};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum Reach {
     Reachable,
     Unreachable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum Patience {
     Remains,
     Spent,
@@ -51,12 +53,21 @@ pub trait Port {
 
 /// Judges a share without mounting it.
 pub fn observe<P: Port>(port: &mut P) -> Verdict<P::Mount> {
-    match port.locate().map(Located::verdict) {
+    match survey(port) {
         Ok(Some(verdict)) => verdict,
-        Ok(None) => Verdict::Failed(match port.reach() {
-            Reach::Reachable => Failure::NotMounted,
-            Reach::Unreachable => Failure::Unreachable,
-        }),
-        Err(_) => Verdict::Failed(Failure::NotMounted),
+        Ok(None) => Verdict::Failed(Failure::NotMounted),
+        Err(failure) => Verdict::Failed(failure),
+    }
+}
+
+/// The verdict of the mount table, or nothing for an absent share whose server answers.
+fn survey<P: Port>(port: &mut P) -> Result<Option<Verdict<P::Mount>>, Failure> {
+    let located = port.locate().map_err(Failure::Unlocated)?;
+    if let Some(verdict) = located.verdict() {
+        return Ok(Some(verdict));
+    }
+    match port.reach() {
+        Reach::Reachable => Ok(None),
+        Reach::Unreachable => Err(Failure::Unreachable),
     }
 }
