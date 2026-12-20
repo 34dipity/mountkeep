@@ -17,6 +17,10 @@ pub enum ConfigError {
     Name(String),
     #[error("the share `{name}` has an unusable url")]
     Address { name: String, source: AddressError },
+    #[error(
+        "the share `{0}` needs an absolute mount_point below a directory, without control characters"
+    )]
+    MountPoint(String),
 }
 
 #[derive(Debug, Deserialize)]
@@ -29,19 +33,31 @@ struct Document {
 struct Entry {
     name: String,
     url: String,
+    mount_point: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MountPoint {
+    SystemDefault,
+    Chosen(PathBuf),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Share {
     pub name: String,
     pub address: Address,
+    pub mount_point: MountPoint,
 }
 
 impl TryFrom<Entry> for Share {
     type Error = ConfigError;
 
     fn try_from(entry: Entry) -> Result<Self, Self::Error> {
-        let Entry { name, url } = entry;
+        let Entry {
+            name,
+            url,
+            mount_point,
+        } = entry;
         if name.is_empty() || name.contains(char::is_control) {
             return Err(ConfigError::Name(name));
         }
@@ -49,8 +65,26 @@ impl TryFrom<Entry> for Share {
             Ok(address) => address,
             Err(source) => return Err(ConfigError::Address { name, source }),
         };
-        Ok(Self { name, address })
+        let mount_point = match mount_point {
+            None => MountPoint::SystemDefault,
+            Some(text) => match chosen(&text) {
+                Some(path) => MountPoint::Chosen(path),
+                None => return Err(ConfigError::MountPoint(name)),
+            },
+        };
+        Ok(Self {
+            name,
+            address,
+            mount_point,
+        })
     }
+}
+
+fn chosen(text: &str) -> Option<PathBuf> {
+    let path = Path::new(text);
+    let usable =
+        path.is_absolute() && path.file_name().is_some() && !text.contains(char::is_control);
+    usable.then(|| path.to_owned())
 }
 
 /// Reads the shares that the text of the file at `path` lists.
@@ -84,6 +118,19 @@ mod tests {
     fn a_file_without_shares_is_refused() {
         for text in ["", "share = []"] {
             assert_eq!(outcome(text), "config.toml lists no [[share]]");
+        }
+    }
+
+    #[test]
+    fn relative_rootlike_and_unprintable_mount_points_are_refused() {
+        for point in ["work", "~/work", "/", "", "/work/..", "/wo\\nrk"] {
+            let text = format!(
+                "[[share]]\nname = \"a\"\nurl = \"smb://nas/x\"\nmount_point = \"{point}\""
+            );
+            assert_eq!(
+                outcome(&text),
+                "the share `a` needs an absolute mount_point below a directory, without control characters"
+            );
         }
     }
 
