@@ -1,0 +1,109 @@
+//! Runs the real program against a real server in a container, and unmounts only what each test mounted.
+#![cfg(target_os = "macos")]
+#![cfg(test)]
+
+use std::fs;
+use std::net::{Ipv4Addr, TcpListener};
+use std::path::PathBuf;
+use std::process::{Child, Command, Output, Stdio};
+
+const IMAGE: &str = "mountkeep-samba";
+const PROGRAM: &str = env!("CARGO_BIN_EXE_mountkeep");
+const MOUNT: [&str; 2] = ["mount", "--wait=60"];
+
+/// A server on a port that tells its mounts from all others.
+struct Server {
+    port: u16,
+    container: String,
+}
+
+impl Server {
+    fn started() -> Self {
+        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .and_then(|listener| listener.local_addr())
+            .expect("a free port")
+            .port();
+        let container = format!("{IMAGE}-{port}");
+        let publication = format!("127.0.0.1:{port}:445");
+        let options = ["--detach", "--rm", "--publish", &publication];
+        let name = ["--name", &container, IMAGE];
+        docker(&[&["run"][..], &options, &name].concat());
+        Self { port, container }
+    }
+
+    fn url(&self, login: &str, share: &str) -> String {
+        format!("smb://{login}@127.0.0.1:{}/{share}", self.port)
+    }
+
+    /// The points of this server's mounts, as the system's own command lists them.
+    fn mounts(&self) -> Vec<PathBuf> {
+        let output = finished(Command::new("/sbin/mount").args(["-t", "smbfs"]));
+        let server = format!("@127.0.0.1:{}/", self.port);
+        String::from_utf8(output.stdout)
+            .expect("a text listing")
+            .lines()
+            .filter(|line| line.contains(&server))
+            .filter_map(|line| line.split_once(" on ")?.1.rsplit_once(" ("))
+            .map(|(point, _)| point.into())
+            .collect()
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        for point in self.mounts() {
+            let _unmounted = Command::new("/sbin/umount").arg(point).status();
+        }
+        let _removed = Command::new("docker")
+            .args(["rm", "--force", &self.container])
+            .output();
+    }
+}
+
+fn docker(arguments: &[&str]) {
+    let output = finished(Command::new("docker").args(arguments));
+    let problem = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(output.status.success(), "docker: {problem}");
+}
+
+fn finished(command: &mut Command) -> Output {
+    command.output().expect("a command that runs")
+}
+
+fn start(url: &str, arguments: &[&str]) -> Child {
+    let (_, config) = tempfile::NamedTempFile::with_suffix(".toml")
+        .and_then(|file| Ok(file.keep()?))
+        .expect("a kept configuration file");
+    let text = format!("[[share]]\nname = \"it\"\nurl = \"{url}\"\n");
+    fs::write(&config, text).expect("a written configuration");
+    Command::new(PROGRAM)
+        .arg("--config")
+        .arg(config)
+        .args(arguments)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("a started program")
+}
+
+fn assert_report(program: Child, code: i32, line: &str) {
+    let output = program.wait_with_output().expect("a finished program");
+    let bytes = [output.stdout, output.stderr].concat();
+    let report = String::from_utf8(bytes).expect("a text report");
+    assert!(
+        report.lines().any(|reported| reported == line),
+        "{report}{line}"
+    );
+    assert_eq!(output.status.code(), Some(code), "{report}");
+}
+
+#[test]
+#[ignore = "needs Docker and the mountkeep-samba image"]
+fn a_share_with_a_japanese_name_is_recognized() {
+    let server = Server::started();
+    let url = server.url("guest", "mountkeep-バックアップ ガ");
+    let mounted = "it: mounted at /Volumes/mountkeep-バックアップ ガ";
+    assert_report(start(&url, &MOUNT), 0, mounted);
+    assert_report(start(&url, &["status"]), 0, mounted);
+    assert_eq!(server.mounts().len(), 1);
+}
