@@ -1,3 +1,4 @@
+mod netfs;
 mod table;
 
 use std::io::{self, Write};
@@ -40,8 +41,8 @@ impl System for Mac {
         }
     }
 
-    fn mount(&self, _url: &str, _directory: Option<&Path>) -> Status {
-        Status::new(libc::ENOTSUP)
+    fn mount(&self, url: &str, _directory: Option<&Path>) -> Status {
+        netfs::mount(url)
     }
 
     fn now(&self) -> Duration {
@@ -115,6 +116,12 @@ mod tests {
                     .count()
             });
         assert_eq!(mounts, Ok(listing.lines().count()));
+    }
+
+    #[test]
+    fn a_refused_connection_keeps_its_status() {
+        let status = Mac::new().mount("smb://127.0.0.1:1/absent", None);
+        assert_eq!(status.get(), libc::ECONNREFUSED);
     }
 
     #[test]
