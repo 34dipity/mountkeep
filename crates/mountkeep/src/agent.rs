@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use crate::system::System;
+use crate::system::{Reply, System};
 
 const LABEL: &str = "dev.mountkeep.login";
 const PROLOG: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -22,6 +22,7 @@ pub(crate) struct Agent<'run, S> {
     system: &'run S,
     property_list: PathBuf,
     log: PathBuf,
+    domain: PathBuf,
     service: PathBuf,
 }
 
@@ -30,12 +31,14 @@ impl<'run, S: System> Agent<'run, S> {
         let user = fs::metadata(home)
             .with_context(|| format!("can't inspect {}", home.display()))?
             .uid();
+        let domain = PathBuf::from(format!("gui/{user}"));
         let library = home.join("Library");
         Ok(Self {
             system,
             property_list: library.join("LaunchAgents").join(format!("{LABEL}.plist")),
             log: library.join("Logs").join("mountkeep.log"),
-            service: PathBuf::from(format!("gui/{user}")).join(LABEL),
+            service: domain.join(LABEL),
+            domain,
         })
     }
 
@@ -53,19 +56,24 @@ impl<'run, S: System> Agent<'run, S> {
                 .with_context(|| format!("can't create {}", directory.display()))?;
         }
         fs::write(&self.property_list, render(program, config, &self.log))
-            .with_context(|| format!("can't write {}", self.property_list.display()))
+            .with_context(|| format!("can't write {}", self.property_list.display()))?;
+        self.launchctl(&["bootstrap".as_ref(), &self.domain, &self.property_list])?;
+        Ok(())
     }
 
     pub(crate) fn state(&self) -> Result<State> {
-        let reply = self
-            .system
-            .launchctl(&["print".as_ref(), &self.service])
-            .context("can't run launchctl")?;
+        let reply = self.launchctl(&["print".as_ref(), &self.service])?;
         Ok(if reply.succeeded {
             State::Loaded
         } else {
             State::Unloaded
         })
+    }
+
+    fn launchctl(&self, arguments: &[&Path]) -> Result<Reply> {
+        self.system
+            .launchctl(arguments)
+            .context("can't run launchctl")
     }
 }
 
@@ -97,4 +105,42 @@ fn render(program: &Path, config: &Path, log: &Path) -> String {
 </plist>
 "#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::tests::fake::Fake;
+
+    const PROGRAM: &str = "/Users/a&b/bin/mountkeep";
+    const CONFIG: &str = "/Users/a&b/<config>.toml";
+
+    fn home() -> TempDir {
+        tempfile::tempdir().expect("a temporary home")
+    }
+
+    fn agent<'run>(system: &'run Fake, home: &TempDir) -> Agent<'run, Fake> {
+        Agent::of_user(system, home.path()).expect("an agent of the user")
+    }
+
+    #[test]
+    fn an_installed_agent_is_started_from_its_property_list() {
+        let (system, home) = (Fake::default(), home());
+        let agent = agent(&system, &home);
+        agent
+            .install(PROGRAM.as_ref(), CONFIG.as_ref())
+            .expect("an installed agent");
+        let user = fs::metadata(home.path()).expect("a home").uid();
+        assert_eq!(
+            system.launchctl_calls().last(),
+            Some(&vec![
+                "bootstrap".into(),
+                format!("gui/{user}").into(),
+                agent.property_list().to_owned(),
+            ])
+        );
+        assert_eq!(agent.state().expect("a state"), State::Loaded);
+    }
 }
