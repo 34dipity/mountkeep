@@ -2,8 +2,29 @@
 
 mod address;
 mod config;
+mod system;
 mod table;
 
 pub use address::{Address, AddressError};
 pub use config::{ConfigError, MountPoint, Share, interpret, load};
+pub use system::{Channel, Reply, System, channel_of};
 pub use table::{Mount, find};
+
+#[cfg(test)]
+mod tests {
+    use mountkeep_core::{Failure, Verdict};
+
+    use super::*;
+
+    #[test]
+    fn only_a_mounted_share_is_reported_on_the_output() {
+        for (verdict, channel) in [
+            (Verdict::Mounted, "Output"),
+            (Verdict::Elsewhere(()), "Error"),
+            (Verdict::Occupied(()), "Error"),
+            (Verdict::Failed(Failure::NotMounted), "Error"),
+        ] {
+            assert_eq!(format!("{:?}", channel_of(&verdict)), channel);
+        }
+    }
+}
