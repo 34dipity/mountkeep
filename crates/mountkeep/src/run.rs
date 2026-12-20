@@ -129,6 +129,7 @@ fn manage<S: System>(
     let list = agent.property_list().display();
     let (line, outcome) = match action {
         AgentAction::Install => {
+            config::load(config)?;
             let program = system.program().context("can't find this program's path")?;
             agent.install(&program, config)?;
             let line = format!(
@@ -486,6 +487,16 @@ mod tests {
         );
         assert!(!desk.system.agent_is_loaded());
         assert!(!list.exists());
+    }
+
+    #[test]
+    fn an_agent_needs_a_readable_configuration() {
+        let desk = Desk::configured();
+        assert_eq!(
+            desk.run("agent install --config /nonexistent/config.toml"),
+            "can't read /nonexistent/config.toml"
+        );
+        assert!(!desk.system.agent_is_loaded());
     }
 
     #[test]
