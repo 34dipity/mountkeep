@@ -145,3 +145,18 @@ fn a_share_mounted_elsewhere_is_not_mounted_again() {
     assert_report(start_at(&other, &url, &MOUNT), 1, &elsewhere);
     assert_eq!(server.mounts(), [place]);
 }
+
+#[test]
+#[ignore = "needs Docker and the mountkeep-samba image"]
+fn a_taken_place_is_never_mounted_over() {
+    let (server, place) = (Server::started(), directory());
+    let at = place.display();
+    let first = server.url("guest", "mountkeep-place");
+    let mounted = format!("it: mounted at {at}");
+    assert_report(start_at(&place, &first, &MOUNT), 0, &mounted);
+    let rival = server.url("guest", "mountkeep-rival");
+    let source = format!("//guest:@127.0.0.1:{}/mountkeep-place", server.port);
+    let taken = format!("it: {at} is taken by {source}");
+    assert_report(start_at(&place, &rival, &MOUNT), 1, &taken);
+    assert_eq!(server.mounts(), [place]);
+}
