@@ -1,6 +1,7 @@
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
@@ -9,6 +10,9 @@ use crate::system::{Reply, System};
 const LABEL: &str = "dev.mountkeep.login";
 const PROLOG: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">"#;
+/// launchd finishes a bootout after the command returns, and a bootstrap before then fails.
+const UNLOAD_CHECKS: usize = 50;
+const UNLOAD_CHECK_PAUSE: Duration = Duration::from_millis(100);
 /// XML 1.0 has no way to write these two characters, or any control character but the tab and line ends.
 const OUTSIDE_XML: [char; 2] = ['\u{fffe}', '\u{ffff}'];
 
@@ -60,6 +64,7 @@ impl<'run, S: System> Agent<'run, S> {
                     .with_context(|| format!("can't create {}", directory.display()))?;
             }
         }
+        self.unload()?;
         fs::write(&self.property_list, document)
             .with_context(|| format!("can't write {}", self.property_list.display()))?;
         let reply = self.launchctl(&["bootstrap".as_ref(), &self.domain, &self.property_list])?;
@@ -73,6 +78,20 @@ impl<'run, S: System> Agent<'run, S> {
         } else {
             State::Unloaded
         })
+    }
+
+    fn unload(&self) -> Result<()> {
+        if self.state()? == State::Unloaded {
+            return Ok(());
+        }
+        self.launchctl(&["bootout".as_ref(), &self.service])?;
+        for _ in 0..UNLOAD_CHECKS {
+            if self.state()? == State::Unloaded {
+                break;
+            }
+            self.system.sleep(UNLOAD_CHECK_PAUSE);
+        }
+        Ok(())
     }
 
     fn launchctl(&self, arguments: &[&Path]) -> Result<Reply> {
@@ -136,6 +155,7 @@ fn escaped(path: &Path) -> Result<String> {
 mod tests {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
+    use std::time::Duration;
 
     use tempfile::TempDir;
 
@@ -223,6 +243,21 @@ mod tests {
             assert!(!home.path().join("Library").exists());
             assert_eq!(system.launchctl_calls().len(), 0);
         }
+    }
+
+    fn install(agent: &Agent<'_, Fake>) -> Result<(), String> {
+        agent
+            .install(PROGRAM.as_ref(), CONFIG.as_ref())
+            .map_err(|problem| problem.to_string())
+    }
+
+    #[test]
+    fn a_reinstallation_waits_until_launchd_drops_the_older_agent() {
+        let (system, home) = (Fake::default(), home());
+        system.load_agent(3);
+        assert_eq!(install(&agent(&system, &home)), Ok(()));
+        assert_eq!(system.sleeps(), [Duration::from_millis(100); 3]);
+        assert!(system.agent_is_loaded());
     }
 
     #[test]
