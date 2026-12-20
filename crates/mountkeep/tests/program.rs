@@ -21,6 +21,22 @@ fn the_program_prints_its_version() {
 }
 
 #[test]
+fn a_missing_share_is_reported_on_standard_error() {
+    let home = tempfile::tempdir().expect("a temporary directory");
+    let config = home.path().join("config.toml");
+    let share = "[[share]]\nname = \"absent\"\nurl = \"smb://127.0.0.1:1/absent\"\n";
+    std::fs::write(&config, share).expect("a configuration");
+    let config = config.to_str().expect("a text path");
+    let output = mountkeep(&["status", "--config", config]);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "absent: 127.0.0.1:1 is unreachable\n"
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
 fn a_problem_is_reported_with_its_cause() {
     let output = mountkeep(&["status", "--config", "/nonexistent/config.toml"]);
     assert_eq!(

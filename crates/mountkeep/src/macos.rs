@@ -1,6 +1,6 @@
 mod table;
 
-use std::io;
+use std::io::{self, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -67,8 +67,11 @@ impl System for Mac {
         std::env::current_exe()
     }
 
-    fn print(&self, _channel: Channel, _line: &str) -> io::Result<()> {
-        Err(io::ErrorKind::Unsupported.into())
+    fn print(&self, channel: Channel, line: &str) -> io::Result<()> {
+        match channel {
+            Channel::Output => Err(io::ErrorKind::Unsupported.into()),
+            Channel::Error => writeln!(io::stderr().lock(), "{line}"),
+        }
     }
 }
 
