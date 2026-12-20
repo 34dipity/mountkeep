@@ -279,6 +279,18 @@ mod tests {
     }
 
     #[test]
+    fn a_limit_is_a_whole_number_of_seconds() {
+        let desk = Desk::configured();
+        for limit in ["-1", "1.5", "soon", ""] {
+            let problem = desk.run(&format!("mount --wait={limit}"));
+            assert!(
+                problem.starts_with(&format!("error: invalid value '{limit}' for '--wait")),
+                "{problem}"
+            );
+        }
+    }
+
+    #[test]
     fn names_select_shares_in_the_order_of_the_file() {
         let desk = Desk::configured();
         assert_eq!(desk.run("status music photos"), "Unfulfilled");
