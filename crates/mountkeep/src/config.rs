@@ -32,6 +32,8 @@ pub enum ConfigError {
     RepeatedName(String),
     #[error("two shares would mount at {0}; give one of them a mount_point")]
     RepeatedMountPoint(PathBuf),
+    #[error("no share is named `{0}`")]
+    UnknownName(String),
 }
 
 #[derive(Debug, Deserialize)]
@@ -145,6 +147,23 @@ fn distinct(entries: Vec<Entry>) -> Result<Vec<Share>, ConfigError> {
         shares.push(share);
     }
     Ok(shares)
+}
+
+/// Keeps the named shares in the order of the file, or every share without a name.
+pub(crate) fn select(shares: Vec<Share>, names: &[String]) -> Result<Vec<Share>, ConfigError> {
+    if names.is_empty() {
+        return Ok(shares);
+    }
+    if let Some(unknown) = names
+        .iter()
+        .find(|name| !shares.iter().any(|share| share.name == **name))
+    {
+        return Err(ConfigError::UnknownName(unknown.clone()));
+    }
+    Ok(shares
+        .into_iter()
+        .filter(|share| names.contains(&share.name))
+        .collect())
 }
 
 #[cfg(test)]

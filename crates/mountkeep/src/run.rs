@@ -22,7 +22,10 @@ pub struct Arguments {
 #[derive(Debug, Subcommand)]
 enum Action {
     /// Report where each share is, and fail unless every one is mounted in place
-    Status,
+    Status {
+        /// The shares to report [default: all]
+        names: Vec<String>,
+    },
 }
 
 /// Whether the Mac is in the state that the command asks for.
@@ -39,9 +42,9 @@ pub fn run<S: System>(arguments: Arguments, home: &Path, system: &S) -> Result<O
         None => home.join(".config").join("mountkeep").join("config.toml"),
     };
     match arguments.action {
-        Action::Status => {
+        Action::Status { names } => {
             let mut outcome = Outcome::Fulfilled;
-            for share in config::load(&config)? {
+            for share in config::select(config::load(&config)?, &names)? {
                 let mut keeper = Keeper::new(system, &share);
                 let verdict = observe(&mut keeper);
                 system.print(channel_of(&verdict), &keeper.describe(&verdict))?;
@@ -151,6 +154,18 @@ mod tests {
                 out("music: mounted at /Volumes/music"),
             ]
         );
+    }
+
+    #[test]
+    fn names_select_shares_in_the_order_of_the_file() {
+        let desk = Desk::configured();
+        assert_eq!(desk.run("status music photos"), "Unfulfilled");
+        assert_eq!(
+            desk.system.lines(),
+            [err("photos: not mounted"), err("music: not mounted")]
+        );
+        assert_eq!(desk.run("status music typo"), "no share is named `typo`");
+        assert_eq!(desk.system.lines().len(), 2);
     }
 
     #[test]
