@@ -20,6 +20,16 @@ fn replay(target: &str, check: fn(&[u8])) {
 }
 
 #[test]
+fn every_corpus_has_a_fuzz_target() {
+    let fuzz = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz");
+    for entry in fs::read_dir(fuzz.join("corpus")).expect("the committed corpora") {
+        let name = entry.expect("a corpus").file_name();
+        let target = fuzz.join("fuzz_targets").join(name).with_extension("rs");
+        assert!(target.is_file());
+    }
+}
+
+#[test]
 fn the_address_corpus_holds() {
     replay("address", checks::address);
 }
