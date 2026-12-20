@@ -1,6 +1,6 @@
 name = "mountkeep"
 summary = "Mount network shares on a Mac at login and wait for servers that come up late"
-install = "cargo install --locked --path crates/mountkeep"
+install = "cargo install --locked --git https://github.com/P4suta/mountkeep mountkeep"
 usage = "mountkeep --help\nmountkeep agent install\nmountkeep status"
 copyright = "Yasunobu"
 license = "MIT OR Apache-2.0"

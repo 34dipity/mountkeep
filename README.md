@@ -5,7 +5,7 @@ Mount network shares on a Mac at login and wait for servers that come up late.
 ## Installation
 
 ```sh
-cargo install --locked --path crates/mountkeep
+cargo install --locked --git https://github.com/P4suta/mountkeep mountkeep
 ```
 
 ## Usage
