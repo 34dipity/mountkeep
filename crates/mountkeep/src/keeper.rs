@@ -72,6 +72,11 @@ impl<'run, S: System> Keeper<'run, S> {
         format!("{}: {reason}", self.share.name)
     }
 
+    fn look(&self) -> Result<Located<Mount>, Status> {
+        let mounts = self.system.mounts().map_err(|error| status(&error))?;
+        Ok(table::find(&self.share.address, &self.expected, mounts))
+    }
+
     fn announce(&mut self) {
         if self.announced {
             return;
@@ -92,8 +97,7 @@ impl<S: System> Port for Keeper<'_, S> {
     type Mount = Mount;
 
     fn locate(&mut self) -> Result<Located<Mount>, Status> {
-        let mounts = self.system.mounts().map_err(|error| status(&error))?;
-        Ok(table::find(&self.share.address, &self.expected, mounts))
+        self.look()
     }
 
     fn reach(&mut self) -> Reach {
@@ -114,9 +118,15 @@ impl<S: System> Port for Keeper<'_, S> {
                 Some(self.expected.as_path())
             },
         };
+        let address = &self.share.address;
+        let turn = format!("{}:{}/{}", address.host(), address.port(), address.share());
         self.system
-            .mount(self.share.address.url(), directory)
-            .outcome()
+            .alone(&turn, || match self.look() {
+                Ok(Located::Absent) => self.system.mount(address.url(), directory).outcome(),
+                Ok(Located::Expected | Located::Elsewhere(_) | Located::Occupied(_)) => Ok(()),
+                Err(status) => Err(Refusal::Unexplained(status)),
+            })
+            .map_err(|error| Refusal::Unexplained(status(&error)))?
     }
 
     fn wait(&mut self, pause: Pause) -> Patience {
