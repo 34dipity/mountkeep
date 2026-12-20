@@ -25,7 +25,7 @@ fn carry_out() -> Result<Outcome> {
 
     let arguments = mountkeep::Arguments::parse();
     let home = std::env::home_dir().context("the user has no home directory")?;
-    mountkeep::run(arguments, &home, &macos::Mac)
+    mountkeep::run(arguments, &home, &macos::Mac::new())
 }
 
 #[cfg(not(target_os = "macos"))]
