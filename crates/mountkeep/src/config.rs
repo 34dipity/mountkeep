@@ -4,6 +4,8 @@ use serde::Deserialize;
 
 use crate::address::{Address, AddressError};
 
+const VOLUMES: &str = "/Volumes";
+
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("can't understand {path}")]
@@ -38,8 +40,17 @@ struct Entry {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MountPoint {
-    SystemDefault,
+    SystemDefault(PathBuf),
     Chosen(PathBuf),
+}
+
+impl MountPoint {
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::SystemDefault(path) | Self::Chosen(path) => path,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,7 +77,7 @@ impl TryFrom<Entry> for Share {
             Err(source) => return Err(ConfigError::Address { name, source }),
         };
         let mount_point = match mount_point {
-            None => MountPoint::SystemDefault,
+            None => MountPoint::SystemDefault(Path::new(VOLUMES).join(address.share())),
             Some(text) => match chosen(&text) {
                 Some(path) => MountPoint::Chosen(path),
                 None => return Err(ConfigError::MountPoint(name)),
@@ -112,6 +123,33 @@ mod tests {
             |problem| problem.to_string(),
             |shares| format!("{shares:?}"),
         )
+    }
+
+    const TWO: &str = r#"
+        [[share]]
+        name = "photos"
+        url = "smb://nas/photos"
+
+        [[share]]
+        name = "work"
+        url = "smb://office/files"
+        mount_point = "/Users/someone/work"
+    "#;
+
+    #[test]
+    fn a_share_mounts_below_volumes_unless_it_chooses_a_mount_point() {
+        let shares = read(TWO).expect("valid shares");
+        let points: Vec<_> = shares
+            .iter()
+            .map(|share| share.mount_point.path())
+            .collect();
+        assert_eq!(
+            points,
+            [
+                Path::new("/Volumes/photos"),
+                Path::new("/Users/someone/work"),
+            ]
+        );
     }
 
     #[test]
