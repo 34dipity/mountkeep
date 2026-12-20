@@ -69,6 +69,11 @@ impl Address {
         })
     }
 
+    /// Reads the `//user@server/share` form of the mount table.
+    pub fn from_mount_source(source: &str) -> Result<Self, AddressError> {
+        Self::from_url(&format!("{SCHEME}:{source}"))
+    }
+
     #[must_use]
     pub fn url(&self) -> &str {
         &self.url
@@ -93,6 +98,13 @@ impl Address {
     pub fn share(&self) -> &str {
         &self.share
     }
+
+    /// Whether a mount of `mounted` gives this address what it asks for.
+    #[must_use]
+    pub fn is_served_by(&self, mounted: &Self) -> bool {
+        self.host.eq_ignore_ascii_case(&mounted.host)
+            && self.share.eq_ignore_ascii_case(&mounted.share)
+    }
 }
 
 fn decoded(text: &str) -> Result<String, AddressError> {
@@ -109,6 +121,19 @@ mod tests {
 
     fn address(text: &str) -> Address {
         Address::from_url(text).expect("a valid address")
+    }
+
+    fn source(text: &str) -> Address {
+        Address::from_mount_source(text).expect("a valid mount source")
+    }
+
+    #[test]
+    fn another_server_or_share_is_another_address() {
+        let mounted = source("//someone@nas/home");
+        assert!(address("smb://nas/home").is_served_by(&mounted));
+        assert!(address("smb://NAS/Home/").is_served_by(&mounted));
+        assert!(!address("smb://nas2/home").is_served_by(&mounted));
+        assert!(!address("smb://nas/homes").is_served_by(&mounted));
     }
 
     #[test]
