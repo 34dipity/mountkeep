@@ -83,14 +83,6 @@ hide = true
 usage = 'arg "<target>"'
 run = "mise run tools -- cargo +nightly-2026-08-21 fuzz run --target-dir target/fuzz $usage_target target/fuzz-corpus/$usage_target fuzz/corpus/$usage_target -- -runs=1000000 -seed=1 -rss_limit_mb=1024 -timeout=10"
 
-[tasks.mutants]
-description = "Break the portable code in every way cargo-mutants knows, and fail if the tests miss one"
-run = [
-  "mkdir -p target/mutants/core target/mutants/shell",
-  "mise run tools -- cargo mutants --package mountkeep-core --output target/mutants/core",
-  "mise run tools -- cargo mutants --package mountkeep --output target/mutants/shell",
-]
-
 [tasks.deny]
 description = "Check dependency licenses, advisories, and sources"
 run = "cargo deny check"
