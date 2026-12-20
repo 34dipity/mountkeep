@@ -6,6 +6,7 @@ use std::fs;
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::time::Duration;
 
 const IMAGE: &str = "mountkeep-samba";
 const PROGRAM: &str = env!("CARGO_BIN_EXE_mountkeep");
@@ -18,17 +19,26 @@ struct Server {
 }
 
 impl Server {
-    fn started() -> Self {
+    fn planned() -> Self {
         let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .and_then(|listener| listener.local_addr())
             .expect("a free port")
             .port();
         let container = format!("{IMAGE}-{port}");
-        let publication = format!("127.0.0.1:{port}:445");
-        let options = ["--detach", "--rm", "--publish", &publication];
-        let name = ["--name", &container, IMAGE];
-        docker(&[&["run"][..], &options, &name].concat());
         Self { port, container }
+    }
+
+    fn started() -> Self {
+        let server = Self::planned();
+        server.start();
+        server
+    }
+
+    fn start(&self) {
+        let publication = format!("127.0.0.1:{}:445", self.port);
+        let options = ["--detach", "--rm", "--publish", &publication];
+        let name = ["--name", &self.container, IMAGE];
+        docker(&[&["run"][..], &options, &name].concat());
     }
 
     fn url(&self, login: &str, share: &str) -> String {
@@ -180,4 +190,20 @@ fn two_programs_at_once_mount_a_share_once() {
         assert_report(program, 0, "it: mounted at /Volumes/mountkeep-twice");
     }
     assert_eq!(server.mounts().len(), 1);
+}
+
+#[test]
+#[ignore = "needs Docker and the mountkeep-samba image"]
+fn a_late_server_is_awaited_and_its_share_stays_mounted() {
+    let server = Server::planned();
+    let url = server.url("guest", "mountkeep-late");
+    let mut waiting = start(&url, &MOUNT);
+    std::thread::sleep(Duration::from_secs(2));
+    let ended = waiting.try_wait().expect("a known state");
+    assert_eq!(ended, None);
+    server.start();
+    let mounted = "it: mounted at /Volumes/mountkeep-late";
+    assert_report(waiting, 0, mounted);
+    assert_report(start(&url, &["mount"]), 0, mounted);
+    assert_eq!(server.mounts(), [Path::new("/Volumes/mountkeep-late")]);
 }
