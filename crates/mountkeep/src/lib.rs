@@ -14,6 +14,8 @@ pub use table::{Mount, find};
 
 #[cfg(test)]
 mod tests {
+    pub(crate) mod fake;
+
     use mountkeep_core::{Failure, Verdict};
 
     use super::*;
