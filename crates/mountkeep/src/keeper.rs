@@ -186,4 +186,19 @@ mod tests {
         assert_eq!(later, Verdict::Mounted);
         assert_eq!(system.mount_calls(), [(URL.to_owned(), Some(resolved))]);
     }
+
+    #[test]
+    fn a_directory_that_cannot_be_created_stops_the_mount_call() {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let file = root.path().join("file");
+        fs::write(&file, "").expect("a file");
+        let system = Fake::default();
+        let share = share(MountPoint::Chosen(file.join("photos")));
+        let verdict = ensure(&mut Keeper::new(&system, &share, ONCE));
+        assert!(matches!(
+            verdict,
+            Verdict::Failed(Failure::Refused(Refusal::Unexplained(_)))
+        ));
+        assert_eq!(system.mount_calls(), []);
+    }
 }
