@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::net::{Ipv4Addr, TcpListener};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 
 const IMAGE: &str = "mountkeep-samba";
@@ -70,11 +70,27 @@ fn finished(command: &mut Command) -> Output {
     command.output().expect("a command that runs")
 }
 
+/// Kept after the test, because a recursive cleanup would descend into a share that failed to unmount.
+fn directory() -> PathBuf {
+    let kept = tempfile::tempdir().expect("a temporary directory").keep();
+    kept.canonicalize().expect("a real path")
+}
+
 fn start(url: &str, arguments: &[&str]) -> Child {
-    let (_, config) = tempfile::NamedTempFile::with_suffix(".toml")
-        .and_then(|file| Ok(file.keep()?))
-        .expect("a kept configuration file");
-    let text = format!("[[share]]\nname = \"it\"\nurl = \"{url}\"\n");
+    launch(&format!("url = \"{url}\""), arguments)
+}
+
+fn start_at(place: &Path, url: &str, arguments: &[&str]) -> Child {
+    let place = place.display();
+    launch(
+        &format!("url = \"{url}\"\nmount_point = \"{place}\""),
+        arguments,
+    )
+}
+
+fn launch(share: &str, arguments: &[&str]) -> Child {
+    let config = directory().join("config.toml");
+    let text = format!("[[share]]\nname = \"it\"\n{share}\n");
     fs::write(&config, text).expect("a written configuration");
     Command::new(PROGRAM)
         .arg("--config")
@@ -88,13 +104,10 @@ fn start(url: &str, arguments: &[&str]) -> Child {
 
 fn assert_report(program: Child, code: i32, line: &str) {
     let output = program.wait_with_output().expect("a finished program");
-    let bytes = [output.stdout, output.stderr].concat();
+    let bytes = [output.stderr, output.stdout].concat();
     let report = String::from_utf8(bytes).expect("a text report");
-    assert!(
-        report.lines().any(|reported| reported == line),
-        "{report}{line}"
-    );
-    assert_eq!(output.status.code(), Some(code), "{report}");
+    assert_eq!(report.lines().last(), Some(line));
+    assert_eq!(output.status.code(), Some(code));
 }
 
 #[test]
@@ -106,4 +119,16 @@ fn a_share_with_a_japanese_name_is_recognized() {
     assert_report(start(&url, &MOUNT), 0, mounted);
     assert_report(start(&url, &["status"]), 0, mounted);
     assert_eq!(server.mounts().len(), 1);
+}
+
+#[test]
+#[ignore = "needs Docker and the mountkeep-samba image"]
+fn a_chosen_place_is_created_and_holds_the_share() {
+    let server = Server::started();
+    let place = directory().join("new/place");
+    let url = server.url("guest", "mountkeep-place");
+    let mounted = format!("it: mounted at {}", place.display());
+    assert_report(start_at(&place, &url, &MOUNT), 0, &mounted);
+    assert!(place.join("hello").is_file());
+    assert_eq!(server.mounts(), [place]);
 }

@@ -41,8 +41,8 @@ impl System for Mac {
         }
     }
 
-    fn mount(&self, url: &str, _directory: Option<&Path>) -> Status {
-        netfs::mount(url)
+    fn mount(&self, url: &str, directory: Option<&Path>) -> Status {
+        netfs::mount(url, directory)
     }
 
     fn now(&self) -> Duration {
