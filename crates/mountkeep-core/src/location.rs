@@ -1,0 +1,19 @@
+/// What one entry of the mount table means for a share.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sighting {
+    pub in_place: bool,
+    pub serves: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Located<M> {
+    Expected,
+    Elsewhere(M),
+    Occupied(M),
+    Absent,
+}
+
+/// Locates a share in a mount table listed from the oldest mount to the newest.
+pub fn locate<M>(_table: impl IntoIterator<Item = (Sighting, M)>) -> Located<M> {
+    Located::Absent
+}

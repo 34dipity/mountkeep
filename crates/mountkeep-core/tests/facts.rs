@@ -1,4 +1,9 @@
-use mountkeep_core::{Refusal, Status};
+use mountkeep_core::{Refusal, Status, locate};
+
+#[test]
+fn unrelated_mounts_leave_the_share_absent() {
+    assert_eq!(format!("{:?}", locate::<u8>([])), "Absent");
+}
 
 #[test]
 fn statuses_have_their_documented_meaning() {
