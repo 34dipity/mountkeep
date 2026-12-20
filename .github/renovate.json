@@ -16,13 +16,21 @@
       "matchStrings": ["RUSTUP_TOOLCHAIN=(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
       "depNameTemplate": "rust",
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Look up Samba in the Alpine release of the server image.",
+      "managerFilePatterns": ["/^\\.github/renovate\\.json$/"],
+      "matchStrings": ["branch=v(?<currentValue>\\d+\\.\\d+)&"],
+      "depNameTemplate": "alpine",
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [
     {
-      "description": "Look up the Samba package where the Alpine image installs it from.",
+      "description": "Look up the Samba package where the server image installs it from.",
       "matchDatasources": ["apk"],
-      "registryUrls": ["https://dl-cdn.alpinelinux.org/alpine?branch=latest-stable&components=main&arch=x86_64"]
+      "registryUrls": ["https://dl-cdn.alpinelinux.org/alpine?branch=v3.25&components=main&arch=x86_64"]
     }
   ]
 }
