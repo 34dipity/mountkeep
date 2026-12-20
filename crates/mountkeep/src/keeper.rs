@@ -47,7 +47,10 @@ impl<'run, S: System> Keeper<'run, S> {
             Verdict::Occupied(Mount { source, .. }) => {
                 format!("{expected} is taken by {}", source.display())
             },
-            Verdict::Elsewhere(_) | Verdict::Failed(_) => "not mounted".to_owned(),
+            Verdict::Elsewhere(Mount { point, .. }) => {
+                format!("mounted at {} instead of {expected}", point.display())
+            },
+            Verdict::Failed(_) => "not mounted".to_owned(),
         };
         format!("{}: {reason}", self.share.name)
     }
@@ -172,6 +175,14 @@ mod tests {
         assert_eq!(
             described(&Verdict::Occupied(mount("//other/home", "/Volumes/home"))),
             "photos: /Volumes/home is taken by //other/home"
+        );
+    }
+
+    #[test]
+    fn a_share_that_stands_elsewhere_names_both_places() {
+        assert_eq!(
+            described(&Verdict::Elsewhere(mount("//nas/home", "/Volumes/home-1"))),
+            "photos: mounted at /Volumes/home-1 instead of /Volumes/home"
         );
     }
 
