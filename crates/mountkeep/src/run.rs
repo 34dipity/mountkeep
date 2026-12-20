@@ -1,8 +1,9 @@
 use std::num::ParseIntError;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use clap::{Parser, Subcommand};
 use mountkeep_core::{Verdict, ensure, observe};
 
@@ -102,16 +103,41 @@ fn each<'run, S: System>(
     wait: Wait,
     judge: fn(&mut Keeper<'run, S>) -> Verdict<Mount>,
 ) -> Result<Outcome> {
-    let mut outcome = Outcome::Fulfilled;
-    for share in shares {
+    let reports = on_threads(shares, |share| {
         let mut keeper = Keeper::new(system, share, wait);
         let verdict = judge(&mut keeper);
-        system.print(channel_of(&verdict), &keeper.describe(&verdict))?;
+        let line = keeper.describe(&verdict);
+        (verdict, line)
+    })?;
+    let mut outcome = Outcome::Fulfilled;
+    for (verdict, line) in reports {
+        system.print(channel_of(&verdict), &line)?;
         if verdict != Verdict::Mounted {
             outcome = Outcome::Unfulfilled;
         }
     }
     Ok(outcome)
+}
+
+/// Handles every share on its own thread, so one absent server never delays another share.
+fn on_threads<'run, T: Send>(
+    shares: &'run [Share],
+    handle: impl Fn(&'run Share) -> T + Sync,
+) -> Result<Vec<T>> {
+    thread::scope(|scope| {
+        let workers: Vec<_> = shares
+            .iter()
+            .map(|share| scope.spawn(|| handle(share)))
+            .collect();
+        workers
+            .into_iter()
+            .map(|worker| {
+                worker
+                    .join()
+                    .map_err(|_panic| anyhow!("a share's worker panicked"))
+            })
+            .collect()
+    })
 }
 
 #[cfg(test)]
@@ -209,6 +235,21 @@ mod tests {
                 out("photos: mounted at /Volumes/photos"),
                 out("work: mounted at /Volumes/files"),
                 out("music: mounted at /Volumes/music"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_status_asks_every_server_at_the_same_time() {
+        let desk = Desk::configured();
+        desk.system.answer_once_all_are_asked(3);
+        assert_eq!(desk.run("status"), "Unfulfilled");
+        assert_eq!(
+            desk.system.lines(),
+            [
+                err("photos: not mounted"),
+                err("work: not mounted"),
+                err("music: not mounted"),
             ]
         );
     }

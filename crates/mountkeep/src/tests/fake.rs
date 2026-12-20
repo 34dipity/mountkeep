@@ -1,6 +1,6 @@
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use mountkeep_core::Status;
@@ -12,11 +12,14 @@ const PORT: u16 = 445;
 const PROGRAM: &str = "/opt/a&b/mountkeep";
 /// Longer than any wait a test asks for, so an endless one fails instead of hanging.
 const HORIZON: Duration = Duration::from_hours(48);
+/// How long a server waits for another thread, so a missing one fails instead of hanging.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 /// A Mac in memory, where sleeping moves the clock.
 #[derive(Debug, Default)]
 pub(crate) struct Fake {
     state: Mutex<State>,
+    changed: Condvar,
 }
 
 #[derive(Debug, Default)]
@@ -29,6 +32,8 @@ struct State {
     mount_calls: Vec<(String, Option<PathBuf>)>,
     silent: Vec<String>,
     answers_at: Duration,
+    asked: Vec<String>,
+    gathering: usize,
     lines: Vec<(Channel, String)>,
     output_closed: bool,
 }
@@ -62,6 +67,10 @@ impl Fake {
         self.state().silent.push(host.to_owned());
     }
 
+    pub(crate) fn answer_once_all_are_asked(&self, servers: usize) {
+        self.state().gathering = servers;
+    }
+
     pub(crate) fn answer_at(&self, moment: Duration) {
         self.state().answers_at = moment;
     }
@@ -90,8 +99,19 @@ impl System for Fake {
 
     fn answers(&self, host: &str, port: u16) -> bool {
         assert_eq!(port, PORT);
-        let state = self.state();
-        state.now >= state.answers_at && !state.silent.iter().any(|silent| silent == host)
+        self.state().asked.push(host.to_owned());
+        self.changed.notify_all();
+        let (state, waited) = self
+            .changed
+            .wait_timeout_while(self.state(), PATIENCE, |state| {
+                state.asked.len() < state.gathering
+            })
+            .expect("no poisoned state");
+        let silent = waited.timed_out()
+            || state.now < state.answers_at
+            || state.silent.iter().any(|silent| silent == host);
+        drop(state);
+        !silent
     }
 
     fn mount(&self, url: &str, directory: Option<&Path>) -> Status {
