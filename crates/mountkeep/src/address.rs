@@ -36,6 +36,9 @@ impl Address {
         if url.scheme() != SCHEME {
             return Err(AddressError::Scheme(url.scheme().to_owned()));
         }
+        if url.password().is_some() {
+            return Err(AddressError::Password);
+        }
         if url.host().is_none() {
             return Err(AddressError::Server);
         }
@@ -89,6 +92,10 @@ mod tests {
                     "smb://nas/home?a",
                     "smb://nas/home#a",
                 ],
+            ),
+            (
+                "a password in the URL would be stored in plain text; save it in the Keychain instead",
+                &["smb://someone:secret@nas/home"],
             ),
             ("a URL part isn't UTF-8", &["smb://nas/%FF"]),
             (
