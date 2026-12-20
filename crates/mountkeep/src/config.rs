@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -23,6 +24,8 @@ pub enum ConfigError {
         "the share `{0}` needs an absolute mount_point below a directory, without control characters"
     )]
     MountPoint(String),
+    #[error("the share name `{0}` appears twice")]
+    RepeatedName(String),
 }
 
 #[derive(Debug, Deserialize)]
@@ -107,7 +110,20 @@ pub fn interpret(path: &Path, text: &str) -> Result<Vec<Share>, ConfigError> {
     if document.share.is_empty() {
         return Err(ConfigError::Empty(path.to_owned()));
     }
-    document.share.into_iter().map(Share::try_from).collect()
+    distinct(document.share)
+}
+
+fn distinct(entries: Vec<Entry>) -> Result<Vec<Share>, ConfigError> {
+    let mut names = BTreeSet::new();
+    let mut shares = Vec::new();
+    for entry in entries {
+        let share = Share::try_from(entry)?;
+        if !names.insert(share.name.clone()) {
+            return Err(ConfigError::RepeatedName(share.name));
+        }
+        shares.push(share);
+    }
+    Ok(shares)
 }
 
 #[cfg(test)]
@@ -157,6 +173,19 @@ mod tests {
         for text in ["", "share = []"] {
             assert_eq!(outcome(text), "config.toml lists no [[share]]");
         }
+    }
+
+    #[test]
+    fn a_repeated_name_is_refused() {
+        let text = r#"
+            [[share]]
+            name = "a"
+            url = "smb://one/x"
+            [[share]]
+            name = "a"
+            url = "smb://two/y"
+        "#;
+        assert_eq!(outcome(text), "the share name `a` appears twice");
     }
 
     #[test]
