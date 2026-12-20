@@ -85,7 +85,6 @@ fn each<'run, S: System>(
 #[cfg(test)]
 mod tests {
     use std::iter::once;
-    use std::time::Duration;
 
     use tempfile::TempDir;
 
@@ -220,6 +219,20 @@ mod tests {
         assert_eq!(
             desk.system.lines().last(),
             Some(&err("photos: nas:445 is unreachable"))
+        );
+    }
+
+    #[test]
+    fn a_wait_is_announced_once() {
+        let desk = Desk::configured();
+        desk.system.silence("nas");
+        assert_eq!(desk.run("mount photos --wait=10"), "Unfulfilled");
+        assert_eq!(
+            desk.system.lines(),
+            [
+                err("photos: waiting for nas:445"),
+                err("photos: nas:445 is unreachable"),
+            ]
         );
     }
 

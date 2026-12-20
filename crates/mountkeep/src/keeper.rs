@@ -3,7 +3,7 @@ use std::time::Duration;
 use mountkeep_core::{Failure, Located, Patience, Pause, Port, Reach, Refusal, Status, Verdict};
 
 use crate::config::Share;
-use crate::system::System;
+use crate::system::{Channel, System};
 use crate::table::{self, Mount};
 
 /// Connects the mount decision for one share to the system.
@@ -12,6 +12,7 @@ pub(crate) struct Keeper<'run, S> {
     system: &'run S,
     share: &'run Share,
     deadline: Duration,
+    announced: bool,
 }
 
 impl<'run, S: System> Keeper<'run, S> {
@@ -20,6 +21,7 @@ impl<'run, S: System> Keeper<'run, S> {
             system,
             share,
             deadline,
+            announced: false,
         }
     }
 
@@ -36,6 +38,21 @@ impl<'run, S: System> Keeper<'run, S> {
             },
         };
         format!("{}: {reason}", self.share.name)
+    }
+
+    fn announce(&mut self) {
+        if self.announced {
+            return;
+        }
+        self.announced = true;
+        let address = &self.share.address;
+        let line = format!(
+            "{}: waiting for {}:{}",
+            self.share.name,
+            address.host(),
+            address.port()
+        );
+        let _announced = self.system.print(Channel::Error, &line);
     }
 }
 
@@ -70,6 +87,7 @@ impl<S: System> Port for Keeper<'_, S> {
         if pause.is_zero() {
             return Patience::Spent;
         }
+        self.announce();
         self.system.sleep(pause);
         Patience::Remains
     }
