@@ -19,17 +19,35 @@ pub(crate) struct Fake {
 #[derive(Debug, Default)]
 struct State {
     now: Duration,
+    table: Vec<Mount>,
+    lines: Vec<(Channel, String)>,
 }
 
 impl Fake {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().expect("no poisoned state")
     }
+
+    pub(crate) fn list_mount(&self, source: &str, point: &str) {
+        self.state().table.push(smb(source, point));
+    }
+
+    pub(crate) fn lines(&self) -> Vec<(Channel, String)> {
+        self.state().lines.clone()
+    }
+}
+
+fn smb(source: &str, point: &str) -> Mount {
+    Mount {
+        kind: "smbfs".into(),
+        source: source.into(),
+        point: point.into(),
+    }
 }
 
 impl System for Fake {
     fn mounts(&self) -> io::Result<Vec<Mount>> {
-        Ok(Vec::new())
+        Ok(self.state().table.clone())
     }
 
     fn answers(&self, _host: &str, _port: u16) -> bool {
@@ -57,7 +75,8 @@ impl System for Fake {
         Ok(PROGRAM.into())
     }
 
-    fn print(&self, _channel: Channel, _line: &str) -> io::Result<()> {
+    fn print(&self, channel: Channel, line: &str) -> io::Result<()> {
+        self.state().lines.push((channel, line.to_owned()));
         Ok(())
     }
 }
@@ -68,4 +87,22 @@ fn sleeping_moves_the_clock() {
     system.sleep(Duration::from_secs(1));
     system.sleep(Duration::from_secs(2));
     assert_eq!(system.now(), Duration::from_secs(3));
+}
+
+#[test]
+fn mounts_and_lines_keep_their_order() {
+    let system = Fake::default();
+    for point in ["/Volumes/b", "/Volumes/a"] {
+        system.list_mount("//nas/home", point);
+        system
+            .print(Channel::Output, point)
+            .expect("an open output");
+    }
+    let mounts = system.mounts().expect("a mount table");
+    let points: Vec<_> = mounts.iter().map(|mount| mount.point.as_path()).collect();
+    assert_eq!(points, [Path::new("/Volumes/b"), Path::new("/Volumes/a")]);
+    assert_eq!(
+        system.lines(),
+        ["/Volumes/b", "/Volumes/a"].map(|line| (Channel::Output, line.to_owned()))
+    );
 }
