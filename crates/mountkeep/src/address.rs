@@ -54,7 +54,11 @@ impl Address {
 }
 
 fn decoded(text: &str) -> Result<String, AddressError> {
-    Ok(percent_decode_str(text).decode_utf8()?.into_owned())
+    let text = percent_decode_str(text).decode_utf8()?;
+    if text.contains(char::is_control) {
+        return Err(AddressError::Control);
+    }
+    Ok(text.into_owned())
 }
 
 #[cfg(test)]
@@ -85,6 +89,11 @@ mod tests {
                     "smb://nas/home?a",
                     "smb://nas/home#a",
                 ],
+            ),
+            ("a URL part isn't UTF-8", &["smb://nas/%FF"]),
+            (
+                "a URL part holds a control character",
+                &["smb://nas/home%0A", "smb://nas/%00"],
             ),
         ] {
             for text in texts {
