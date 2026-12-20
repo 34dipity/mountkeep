@@ -71,6 +71,12 @@ impl<'run, S: System> Agent<'run, S> {
         succeeded(&reply, "bootstrap")
     }
 
+    pub(crate) fn uninstall(&self) -> Result<()> {
+        self.unload()?;
+        fs::remove_file(&self.property_list)
+            .with_context(|| format!("can't remove {}", self.property_list.display()))
+    }
+
     pub(crate) fn state(&self) -> Result<State> {
         let reply = self.launchctl(&["print".as_ref(), &self.service])?;
         Ok(if reply.succeeded {

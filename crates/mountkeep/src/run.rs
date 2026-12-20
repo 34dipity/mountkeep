@@ -57,6 +57,8 @@ enum Action {
 enum AgentAction {
     /// Mount every share now and at each login
     Install,
+    /// Stop mounting shares at login, and leave the mounted ones alone
+    Uninstall,
     /// Report whether launchd knows the agent
     Status,
 }
@@ -135,6 +137,10 @@ fn manage<S: System>(
                 agent.log().display()
             );
             (line, Outcome::Fulfilled)
+        },
+        AgentAction::Uninstall => {
+            agent.uninstall()?;
+            (format!("uninstalled {list}"), Outcome::Fulfilled)
         },
         AgentAction::Status => match agent.state()? {
             State::Loaded => (format!("loaded from {list}"), Outcome::Fulfilled),
@@ -463,6 +469,23 @@ mod tests {
         );
         let document = std::fs::read_to_string(&list).expect("a property list");
         assert!(document.contains("/.config/mountkeep/config.toml</string>"));
+    }
+
+    #[test]
+    fn an_agent_uninstall_stops_the_agent_and_removes_its_property_list() {
+        let desk = Desk::configured();
+        assert_eq!(desk.run("agent install"), "Fulfilled");
+        assert_eq!(desk.run("agent uninstall"), "Fulfilled");
+        let list = desk
+            .home
+            .path()
+            .join("Library/LaunchAgents/dev.mountkeep.login.plist");
+        assert_eq!(
+            desk.system.lines().last(),
+            Some(&out(&format!("uninstalled {}", list.display())))
+        );
+        assert!(!desk.system.agent_is_loaded());
+        assert!(!list.exists());
     }
 
     #[test]
