@@ -1,6 +1,6 @@
 # Security policy
 
-Report a vulnerability through [private vulnerability reporting](https://github.com/P4suta/mountkeep/security/advisories/new), not in a public issue.
+Report a vulnerability through [private vulnerability reporting](https://github.com/34dipity/mountkeep/security/advisories/new), not in a public issue.
 Include the output of `mountkeep --version`, the macOS version, what you did, and what happened.
 Replace the names of your servers, shares, and users.
 
